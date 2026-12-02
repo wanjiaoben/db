@@ -69,10 +69,10 @@ test('BJT home contract follows the current homepage and verifies the purchase d
   assert.equal(target.contract.type, 'text_contains_all');
   assert.deepEqual(target.contract.contains, [
     'BJT 考前突击，来这里刷题',
-    '¥900',
-    '¥1,900',
-    '¥3,100',
-    'href="https://bjt.nice.okinawa/pro/buy/"',
+    '900 日元<span>／次</span>',
+    '1,900 日元',
+    '3,100 日元',
+    'href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans"',
     '查看 Pro 购买页'
   ]);
   assert.deepEqual(target.resources, [{
@@ -81,10 +81,11 @@ test('BJT home contract follows the current homepage and verifies the purchase d
   }]);
   const liveShape = `
     <title>BJT 考前突击，来这里刷题 · 深耕自留地</title>
-    <p>¥900</p><strong>3 天 ¥1,900</strong><strong>10 天 ¥3,100</strong>
-    <a href="https://bjt.nice.okinawa/pro/buy/">查看 Pro 购买页</a>`;
+    <p>900 日元<span>／次</span></p><strong>3 天 1,900 日元</strong><strong>10 天 3,100 日元</strong>
+    <a href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans">查看 Pro 购买页</a>`;
   assert.deepEqual(checkPathContract(target.contract, liveShape), { ok: true });
-  assert.match(checkPathContract(target.contract, liveShape.replace('¥3,100', '')).error, /missing_text:¥3,100/);
+  assert.match(checkPathContract(target.contract, liveShape.replace('900 日元', '')).error, /missing_text:900 日元/);
+  assert.match(checkPathContract(target.contract, liveShape.replace('3,100 日元', '')).error, /missing_text:3,100 日元/);
   assert.match(checkPathContract(target.contract, liveShape.replace('pro\/buy', 'missing')).error, /missing_text:href=/);
 });
 
