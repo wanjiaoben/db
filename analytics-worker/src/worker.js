@@ -105,10 +105,10 @@ const PATH_CHECK_BASELINES = Object.freeze([
   {
     ...pageCheck('site-bjt-home', 'bjt home', 'https://bjt.nice.okinawa/', [
       'BJT 考前突击，来这里刷题',
-      '¥900',
-      '¥1,900',
-      '¥3,100',
-      'href="https://bjt.nice.okinawa/pro/buy/"',
+      '900 日元<span>／次</span>',
+      '1,900 日元',
+      '3,100 日元',
+      'href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans"',
       '查看 Pro 购买页'
     ]),
     resources: [
