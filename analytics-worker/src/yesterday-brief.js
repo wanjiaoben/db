@@ -1,8 +1,9 @@
 // HB-503: sample-only composer. The existing scheduled sender remains unchanged.
 import { acquisitionChannel, growthWindows } from './growth-brief.js';
 const DAY = 86400000;
-const clean = v => String(v ?? '').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '***').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***').replace(/[\x00-\x1f]/g, ' ').slice(0, 180);
-const esc = v => clean(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safe = v => String(v ?? '').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '***').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***').replace(/[\x00-\x1f]/g, ' ');
+const clean = v => safe(v).slice(0, 180);
+const esc = v => safe(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const site = v => String(v || '').replace(/^https?:\/\//,'').replace(/\/$/,'').replace(/\.nice\.okinawa$/,'');
 const path = v => {try {return new URL(v || '/', 'https://invalid.local').pathname;} catch {return '/';}};
 const key = (s,p) => site(s)+'|'+path(p);
@@ -53,17 +54,66 @@ export function composeYesterdayBrief(input,now=new Date(),options={}) {
   const weekSites=[...new Set(weekly.map(v=>v.site))].map(s=>{const v=weekly.filter(v=>v.site===s),counts=new Map();for(const a of v)counts.set(a.source,(counts.get(a.source)||0)+1);return {site:s,count:v.length,source:[...counts].sort((a,b)=>b[1]-a[1])[0]?.[0],query:ranked.find(q=>q.site===s)?.query||'',contacts:v.filter(a=>a.actions.size).length};});
   return {generated_at:now.toISOString(),date:new Date(Date.parse(windows.day.start)+9*3600000).toISOString().slice(0,10),sites,fresh,advice,weekSites,gscThrough:end,limitations:['搜索词是同站同页的汇总，不能对应某一位客人。','联系只表示点击，无法确认发信、注册或下单；无后续记录也不等于确定离站。','已排除站内跳转、已知机房城市及已有爬虫标记；来源隐藏的来访归为直接打开。']};
 }
-export function renderYesterdayBrief(report) {
-  const title=report.date.slice(5)+' · 昨天谁找到我们',blocks=[];
-  if(!report.sites.length)blocks.push({lines:['昨天没有站外客人找到我们。']});
-  else {
-    for(const s of report.sites)blocks.push({title:`${s.site}（${s.count} 人）${s.gscConnected?'':'（还没接 Google 搜索数据）'}`,lines:s.rows.map(r=>{const from=r.source==='Google'?(r.query?`Google 来的（这一页常被搜到的词「${r.query}」）`:'Google 来的（词还没出来）'):`${r.source}（没有搜索词）`;const result=Object.entries(r.actions).map(([a,n])=>`${n} 人${a}`).join('、')||'未记录联系或下单';return `${from}，${r.count} 人 → ${r.page} → ${result}`;})});
-    if(report.fresh.length)blocks.push({title:'昨天第一次出现的词',lines:[`搜索数据最新一天为 ${report.gscThrough}；下列词此前 28 天未出现。`,...report.fresh.map(q=>`${q.site}：「${q.query}」${q.clicks?'（有人点进来）':'（有人搜到，还没人点）'}`)]});
-    if(report.advice){const q=report.advice;blocks.push({title:'今天可以做的一件事',lines:[`${q.site} ${chinesePageName(q.path)}：核对标题是否清楚回答「${q.query}」；这个词让页面出现 ${q.impressions} 次，还没人点，我们排第 ${Math.round(q.position)}。`]});}
-    if(report.weekSites.length)blocks.push({title:'这 7 天小结',lines:report.weekSites.map(s=>`${s.site}：${s.count} 人；最多来自 ${s.source}；${s.query?'最多的搜索词「'+s.query+'」':'没有可用搜索词'}；${s.contacts} 人点了联系入口。`)});
-    blocks.push({lines:report.limitations});
+const SEARCH = new Set(['Google','Bing','DDG','Yahoo']);
+const total = rows => rows.reduce((n,r)=>n+r.count,0);
+function pageCounts(rows) {
+  const counts=new Map();
+  for(const r of rows)counts.set(r.page,(counts.get(r.page)||0)+r.count);
+  const ranked=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh'));
+  return [...ranked.slice(0,3).map(([p,n])=>`${p} ${n}`),...(ranked.length>3?[`其他 ${ranked.slice(3).reduce((n,[,v])=>n+v,0)}`]:[])].join('、');
+}
+function sourceLines(s) {
+  const lines=[],search=s.rows.filter(r=>SEARCH.has(r.source)),direct=s.rows.filter(r=>r.source==='直接打开'),other=s.rows.filter(r=>!SEARCH.has(r.source)&&r.source!=='直接打开');
+  if(search.length) {
+    const engines=[...new Set(search.map(r=>r.source))].map(name=>`${name} ${total(search.filter(r=>r.source===name))} 人`).join('、');
+    const queries=[...new Set(search.filter(r=>r.source==='Google'&&r.query).map(r=>r.query))];
+    const words=queries.length?`同页常见词：${queries.slice(0,3).join('／')}${search.some(r=>!r.query)?'；部分词还没出来':''}`:'词还没出来';
+    lines.push(`・${engines}搜来（${words}）→ ${[...new Set(search.map(r=>r.page))].join('、')}`);
   }
-  const text=[title,...blocks.flatMap(b=>[...(b.title?['',b.title]:[]),...b.lines.map(l=>clean(l))])].join('\n');
-  const html=`<!doctype html><html lang="zh-Hans" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body style="margin:0;background:#f5f6f4;color:#18372e;font:16px/1.65 Arial,sans-serif"><main style="max-width:600px;margin:auto;padding:24px;overflow-wrap:anywhere"><h1 style="font-size:23px">${esc(title)}</h1>${blocks.map(b=>`<section style="margin:20px 0">${b.title?`<h2 style="font-size:19px">${esc(b.title)}</h2>`:''}${b.lines.map(l=>`<p style="margin:7px 0">${esc(l)}</p>`).join('')}</section>`).join('')}</main></body></html>`;
-  return {text,html};
+  if(other.length) {
+    const channels=[...new Set(other.map(r=>r.source))].map(name=>`${name} ${total(other.filter(r=>r.source===name))} 人`).join('、');
+    lines.push(`・${channels} → ${pageCounts(other)}`);
+  }
+  if(direct.length)lines.push(`・${direct.length===s.rows.length?'全是直接打开':`直接打开 ${total(direct)} 人`}：${pageCounts(direct)}`);
+  return lines;
+}
+export function renderYesterdayBrief(report) {
+  const title=report.date.slice(5)+' · 昨天谁找到我们';
+  const sites=report.sites.filter(s=>s.count>0).sort((a,b)=>b.count-a.count||a.site.localeCompare(b.site));
+  const actions=sites.flatMap(s=>s.rows.flatMap(r=>Object.entries(r.actions).map(([action,count])=>({site:s.site,source:r.source,page:r.page,query:r.query,action,count}))));
+  const contacts=actions.reduce((n,a)=>n+a.count,0);
+  // This source records contact clicks, not successful orders or registrations.
+  const headline=`昨天（${report.date.slice(5)}）${total(sites)} 人来访｜联系点击：${contacts} 人次｜下单：暂无数据`;
+  const actionLines=actions.map(a=>`${a.site}：${a.count} 人${a.source}${a.query?`（同页常见词：${a.query}）`:''} → ${a.page} → ${a.action}`);
+  const blocks=sites.map(s=>({heading:`${s.site} ${s.count} 人`,lines:sourceLines(s),compact:false}));
+  // Delayed Search Console rows must never be labelled as yesterday's new terms.
+  const fresh=report.gscThrough===report.date?report.fresh.slice(0,3):[];
+  const extras=fresh.length?['昨天第一次出现的词',...fresh.map(q=>`${q.site}：${q.query}`)]:[];
+  if(report.advice) {
+    const q=report.advice;
+    extras.push(`今天值得看的一条：${q.site} ${chinesePageName(q.path)}的「${q.query}」近 7 天展示 ${q.impressions} 次，没人点击（搜索数据截至 ${report.gscThrough.slice(5)}）。`);
+  }
+  const makeLines=()=>[headline,...actionLines,...blocks.flatMap(b=>b.compact?[`${b.heading}｜${b.lines.map(l=>l.replace(/^・/,'')).join('；')}`]:[b.heading,...b.lines]),...extras];
+  // Keep every site and contact. Under a tight line budget, small single-source
+  // sites share their heading with their summary rather than disappearing.
+  for(const b of [...blocks].reverse()) {
+    if(makeLines().length<=20)break;
+    if(b.lines.length===1)b.compact=true;
+  }
+  for(const b of [...blocks].reverse()) {
+    if(makeLines().length<=20)break;
+    b.compact=true;
+  }
+  const daily=makeLines();
+  if(daily.length>20)throw new Error('Daily brief exceeds 20 lines; review before sending');
+  const weekly=report.weekSites.length?['这 7 天小结',...report.weekSites.map(s=>`${s.site}：${s.count} 人；最多来自 ${s.source}；${s.query?'同页常见词「'+s.query+'」':'词还没出来'}；${s.contacts} 人点了联系入口。`)]:[];
+  const lines=[...daily,...weekly];
+  const text=lines.map(l=>safe(l)).join('\n');
+  const paragraphs=lines.map((line,i)=> {
+    const isHeading=blocks.some(b=>!b.compact&&b.heading===line)||line==='这 7 天小结'||line==='昨天第一次出现的词';
+    const tag=i===0?'h1':isHeading?'h2':'p';
+    return `<${tag} style="margin:${isHeading?'12px 0 2px':'3px 0'};font-size:${i===0?'18':'15'}px;font-weight:${i===0||isHeading?'700':'400'}">${esc(line)}</${tag}>`;
+  }).join('');
+  const html=`<!doctype html><html lang="zh-Hans" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body style="margin:0;background:#fff;color:#18372e;font:15px/1.5 Arial,sans-serif"><main style="max-width:600px;margin:auto;padding:16px;overflow-wrap:anywhere">${paragraphs}</main></body></html>`;
+  return {text,html,dailyLineCount:daily.length};
 }

@@ -9,7 +9,7 @@ test('JST yesterday, deduplication, bot/internal exclusion and contact session a
  const r=composeYesterdayBrief(input,now,{botCities:['ashburn']});
  assert.equal(r.sites[0].count,2);assert.equal(r.sites[0].rows[0].actions['点了 WhatsApp'],1);assert.equal(r.sites[0].rows[0].actions['点了邮箱'],undefined);
  assert.equal(r.sites[0].rows[0].query,'okinawa fishing');assert.equal(r.fresh[0].impressions,25);
- const text=renderYesterdayBrief(r).text;assert.match(text,/不能对应某一位/);assert.doesNotMatch(text,/已发邮件|注册成功|CTR|\/次|visitor_key/);
+ const text=renderYesterdayBrief(r).text;assert.match(text,/同页常见词/);assert.doesNotMatch(text,/已发邮件|注册成功|CTR|\/次|visitor_key/);
 });
 test('fresh terms compare 28 prior days; recommendation respects known seven-day history',()=>{
  const q={...query,clicks:0};const input={events:[event(1)],gsc:[q,{...q,date:'2026-11-10'}],domainCoverage:true,priorAdviceKnown:true,priorAdvice:[{site:'fishing',path:'/'}]};
@@ -21,14 +21,35 @@ test('weekly block only Monday; missing keyword data preserves visitor source',(
  const i={events:[event(1)],gsc:[],gscAvailable:false};
  assert.equal(composeYesterdayBrief(i,now).weekSites.length,0);
  assert.equal(composeYesterdayBrief(i,new Date('2026-12-07T10:00:00Z')).weekSites[0].count,1);
- const r=composeYesterdayBrief(i,now);assert.match(renderYesterdayBrief(r).text,/Google 来的（词还没出来）/);assert.equal(r.fresh.length,0);
+ const r=composeYesterdayBrief(i,now);assert.match(renderYesterdayBrief(r).text,/Google 1 人搜来（词还没出来）/);assert.equal(r.fresh.length,0);
 });
 test('zero visitors stays one sentence; unavailable data never becomes zero',()=>{
  const r=composeYesterdayBrief({events:[],gsc:[query],priorAdviceKnown:true},now);
- assert.equal(renderYesterdayBrief(r).text,'12-01 · 昨天谁找到我们\n昨天没有站外客人找到我们。');
+ assert.equal(renderYesterdayBrief(r).text,'昨天（12-01）0 人来访｜联系点击：0 人次｜下单：暂无数据');
  assert.throws(()=>composeYesterdayBrief({eventsAvailable:false},now),/unavailable/);
 });
 test('HTML escapes untrusted query text and excludes personal fields',()=>{
  const r=composeYesterdayBrief({events:[event(1)],gsc:[{...query,query:'<script>x</script> person@example.com'}]},now);
  const out=renderYesterdayBrief(r);assert.doesNotMatch(out.html,/<script>/);assert.match(out.html,/&lt;script&gt;/);assert.doesNotMatch(out.text,/person@example.com/);
+});
+test('compact layout keeps all sites and outcomes, ranks direct pages and respects 20 lines',()=>{
+ const sites=Array.from({length:8},(_,i)=>({site:'site'+i,count:1,rows:[{source:'直接打开',page:'首页',count:1,actions:{}}]}));
+ sites[0]={site:'largest',count:17,rows:[{source:'Google',page:'首页',query:'keyword',count:2,actions:{'点了邮箱':1}},...['甲','乙','丙','丁','戊'].map((page,i)=>({source:'直接打开',page,count:i+1,actions:{}}))]};
+ const r={date:'2026-12-01',sites,fresh:[],advice:{site:'largest',path:'/',query:'keyword',impressions:30},gscThrough:'2026-11-29',weekSites:[]};
+ const out=renderYesterdayBrief(r);
+ assert.ok(out.dailyLineCount<=20);assert.equal(out.text.split('\n').length,out.dailyLineCount);
+ assert.match(out.text,/24 人来访/);assert.match(out.text,/联系点击：1 人次/);
+ assert.match(out.text,/largest：1 人Google.*点了邮箱/);
+ assert.match(out.text,/直接打开 15 人：戊 5、丁 4、丙 3、其他 3/);
+ for(const s of sites)assert.ok(out.text.includes(`${s.site} ${s.count} 人`));
+ assert.doesNotMatch(out.text,/未记录联系或下单|没有搜索词/);
+});
+test('delayed new terms are not presented as yesterday; current terms capped at three; Monday retained',()=>{
+ const r={date:'2026-12-01',sites:[],fresh:Array.from({length:5},(_,i)=>({site:'fishing',query:'term'+i})),gscThrough:'2026-11-29',weekSites:[]};
+ assert.doesNotMatch(renderYesterdayBrief(r).text,/term/);
+ r.gscThrough=r.date;
+ let out=renderYesterdayBrief(r);assert.match(out.text,/term2/);assert.doesNotMatch(out.text,/term3|term4/);
+ r.weekSites=[{site:'fishing',count:8,source:'Google',query:'fishing',contacts:2}];
+ out=renderYesterdayBrief(r);assert.match(out.text,/这 7 天小结\nfishing：8 人/);
+ assert.equal(out.text.split('\n').length,out.dailyLineCount+2);
 });
