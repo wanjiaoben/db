@@ -28,7 +28,7 @@ test('path checker baseline covers customer-facing pages and APIs', () => {
   ]) {
     assert.ok(keys.has(key), `${key} is missing from path checker baseline`);
   }
-  assert.equal(PATH_CHECK_BASELINES.filter((target) => target.key.startsWith('site-')).length, 12);
+  assert.equal(PATH_CHECK_BASELINES.filter((target) => target.key.startsWith('site-')).length, 14);
 });
 
 test('BJT trial resource probes target trial-only files and keep full banks as reverse probes', () => {
