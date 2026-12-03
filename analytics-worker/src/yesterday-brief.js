@@ -1,4 +1,4 @@
-// HB-503: sample-only composer. The existing scheduled sender remains unchanged.
+// HB-503: approved compact daily brief; the sender retains its existing schedule and recipient.
 import { acquisitionChannel, growthWindows } from './growth-brief.js';
 const DAY = 86400000;
 const safe = v => String(v ?? '').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '***').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***').replace(/[\x00-\x1f]/g, ' ');
@@ -31,7 +31,7 @@ function terms(rows,start,end) {
   return [...map.values()].map(q=>({...q,position:q.impressions?q.weight/q.impressions:0})).sort((a,b)=>b.clicks-a.clicks||b.impressions-a.impressions||a.query.localeCompare(b.query));
 }
 function visitors(events,window,options) {
-  const cities=new Set((options.botCities||[]).map(s=>s.toLowerCase()));
+  const cities=new Set([...(options.botCities||[])].map(s=>s.toLowerCase()));
   const rows=events.filter(e=>e.created_at>=window.start&&e.created_at<window.end&&!cities.has(String(e.city||'').trim().toLowerCase())&&!e.is_bot&&!/bot|crawler|spider|headless/i.test(String(e.device_type||'')+' '+String(e.user_agent||''))).sort((a,b)=>a.created_at.localeCompare(b.created_at)||Number(a.id)-Number(b.id));
   const arrivals=new Map();
   for(const e of rows) {const channel=source(e),id=e.visitor_key??e.visitor_id;if(e.event_type!=='pageview'||!channel||id==null||id==='')continue;const k=site(e.site_id)+'|'+id;if(!arrivals.has(k))arrivals.set(k,{site:site(e.site_id),path:path(e.landing_path),source:channel,at:e.created_at,session:e.session_key??e.session_id,actions:new Set()});}
@@ -116,4 +116,61 @@ export function renderYesterdayBrief(report) {
   }).join('');
   const html=`<!doctype html><html lang="zh-Hans" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body style="margin:0;background:#fff;color:#18372e;font:15px/1.5 Arial,sans-serif"><main style="max-width:600px;margin:auto;padding:16px;overflow-wrap:anywhere">${paragraphs}</main></body></html>`;
   return {text,html,dailyLineCount:daily.length};
+}
+
+
+// The old sender did not persist recommendation pages. These three pages were
+// verified against the actual 11/25–12/02 sent emails for HB-503. Outside that
+// audited interval, unknown legacy history suppresses advice rather than repeats it.
+const LEGACY_ADVICE = { from: '2026-11-25', through: '2026-12-02',
+  pages: [{site:'bjt',path:'/en/'},{site:'bjt',path:'/zh-tw/'},{site:'bjt',path:'/'}] };
+export function dailyBriefReason(reason, report) {
+  return JSON.stringify({version:'HB-503',trigger:reason || '',advice:report.advice ? {site:report.advice.site,path:report.advice.path} : null});
+}
+async function select(db, sql, params=[]) {
+  return (await db.prepare(sql).bind(...params).all()).results || [];
+}
+export async function loadYesterdayBrief(env, now=new Date(), options={}) {
+  const windows=growthWindows(now), input={events:[],gsc:[],priorAdvice:[],priorAdviceKnown:false};
+  // Only yesterday and the Monday summary need visitor events; never export IDs.
+  let cursor=windows.week.start, id=-1;
+  try {
+    for (;;) {
+      const page=await select(env.DB, `SELECT id,site_id,visitor_id,session_id,event_type,landing_path,referrer_host,utm_source,city,contact_channel,device_type,created_at FROM visitor_events WHERE created_at >= ? AND created_at < ? AND (created_at > ? OR (created_at = ? AND id > ?)) AND event_type IN ('pageview','contact_click') ORDER BY created_at,id LIMIT 1000`, [windows.week.start,windows.day.end,cursor,cursor,id]);
+      input.events.push(...page);
+      if(page.length<1000)break;
+      cursor=page.at(-1).created_at; id=page.at(-1).id;
+    }
+  } catch { input.eventsAvailable=false; }
+  try {
+    const latest=await select(env.DB, "SELECT MAX(date) AS date FROM search_terms WHERE source='google' AND date < ?", [new Date(now.getTime()+9*3600000).toISOString().slice(0,10)]);
+    const end=latest[0]?.date;
+    if(end) {
+      let lastId=-1;
+      for (;;) {
+        const page=await select(env.DB, `SELECT id,site,path,query,date,country,device,clicks,impressions,position FROM search_terms WHERE source='google' AND date >= ? AND date <= ? AND id > ? ORDER BY id LIMIT 1000`, [shift(end,-28),end,lastId]);
+        input.gsc.push(...page);
+        if(page.length<1000)break;
+        lastId=page.at(-1).id;
+      }
+    }
+    const configured=String(env.GSC_SITE_URLS||'').split(',').map(s=>s.trim());
+    input.domainCoverage=configured.includes('sc-domain:nice.okinawa');
+    input.connectedSites=configured.map(s=>site(s.replace(/^sc-domain:/,'')));
+  } catch {input.gscAvailable=false;input.gsc=[];}
+  const today=new Date(now.getTime()+9*3600000).toISOString().slice(0,10), since=shift(today,-7);
+  try {
+    const history=await select(env.DB, "SELECT jst_date,reason FROM daily_brief_sent WHERE jst_date >= ? AND jst_date < ? AND status IN ('sent','sending')", [since,today]);
+    input.priorAdviceKnown=true;
+    for(const row of history) {
+      let saved;
+      try {saved=JSON.parse(row.reason);} catch {}
+      if(saved?.version==='HB-503' && Object.hasOwn(saved,'advice') && (saved.advice===null || (typeof saved.advice?.site==='string' && typeof saved.advice?.path==='string'))) {
+        if(saved.advice)input.priorAdvice.push(saved.advice);
+      } else if(row.jst_date>=LEGACY_ADVICE.from && row.jst_date<=LEGACY_ADVICE.through) {
+        input.priorAdvice.push(...LEGACY_ADVICE.pages);
+      } else input.priorAdviceKnown=false;
+    }
+  } catch { /* Unknown history omits advice; it is never assumed empty. */ }
+  return composeYesterdayBrief(input,now,options);
 }

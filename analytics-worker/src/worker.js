@@ -1,5 +1,5 @@
 import { loadVisitorBrief } from './visitor-brief.js';
-import { loadGrowthBrief, renderGrowthBrief } from './growth-brief.js';
+import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
 import auditHumanDataPlan from '../audit-human-data-plan.json' with { type: 'json' };
 
@@ -1630,7 +1630,7 @@ function dailyBriefHasGscEvidence(row) {
 }
 
 async function buildDailyBossBrief(env, now = new Date()) {
-  return loadGrowthBrief(env, now, { botCities: BOT_LIKE_CITIES });
+  return loadYesterdayBrief(env, now, { botCities: BOT_LIKE_CITIES });
 }
 
 export function buildDailyBriefSubject(report, sample = false) {
@@ -1645,7 +1645,7 @@ function dailyBriefJstTime(value) {
 }
 
 export function renderDailyBossBrief(report) {
-  return renderGrowthBrief(report).text;
+  return renderYesterdayBrief(report).text;
 }
 
 async function searchConsoleSummary(db, filters) {
@@ -5762,7 +5762,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const sentKey = dailyBriefSentKey(now);
   let claimed = false;
   if (!sample) {
-    const claim = await claimDailyBriefSend(env, sentKey, jstDateKey(now), now, options.reason || '');
+    const claim = await claimDailyBriefSend(env, sentKey, jstDateKey(now), now, dailyBriefReason(options.reason, report));
     if (!claim.acquired) {
       return { sent: false, skipped: true, reason: 'already_sent', key: sentKey, subject: buildDailyBriefSubject(report, false), report };
     }
@@ -5771,7 +5771,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
   const subject = buildDailyBriefSubject(report, sample);
   try {
-    const body = renderGrowthBrief(report);
+    const body = renderYesterdayBrief(report);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
     return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report };

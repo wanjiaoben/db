@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { aggregateGrowthBrief } from '../src/growth-brief.js';
+import { composeYesterdayBrief, renderYesterdayBrief } from '../src/yesterday-brief.js';
 
 import {
   buildDailyBriefSubject,
@@ -100,7 +100,9 @@ test('official send is idempotent for one JST date and does not repeat on manual
     assert.equal(calls.length, 1);
     assert.equal(calls[0].body.to[0], 'aboutokinawa@gmail.com');
     assert.match(calls[0].body.html, /<html lang="zh-Hans"/);
-    assert.match(calls[0].body.text, /客人从哪里来/);
+    assert.equal(calls[0].body.text, renderYesterdayBrief(sampleReport()).text);
+    assert.equal(calls[0].body.html, renderYesterdayBrief(sampleReport()).html);
+    assert.equal(JSON.parse(env.DB.dailyBriefMarkers.get(first.key).reason).version, 'HB-503');
     assert.doesNotMatch(calls[0].body.text + calls[0].body.html, /系统红项|营业健康|SEO|SNS 队列|待我处理/);
     assert.doesNotMatch(calls[0].body.subject, /SAMPLE/);
     assert.equal(env.DB.dailyBriefMarkers.has('daily_brief_sent:2026-09-07'), true);
@@ -128,25 +130,21 @@ test('sample send remains available without writing the idempotency marker', asy
   }
 });
 
-test('one unavailable data source stays EI and does not block the brief render', async () => {
+test('unavailable visitor data blocks a false zero-visitor email', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => {
     throw new Error('review_down');
   };
   try {
     const env = fakeDailyBriefEnv({ dbMode: 'throw' });
-    const report = await buildDailyBossBrief(env, new Date('2026-09-07T11:00:00.000Z'));
-    assert.equal(report.window.start, '2026-09-05T15:00:00.000Z');
-    assert.equal(report.window.end, '2026-09-06T15:00:00.000Z');
-    assert.equal(report.eventsAvailable, false);
-    assert.match(renderDailyBossBrief(report), /站外 暂无/);
+    await assert.rejects(buildDailyBossBrief(env, new Date('2026-09-07T11:00:00.000Z')), /Visitor data unavailable/);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
 function sampleReport() {
-  return aggregateGrowthBrief({ events: [] }, new Date('2026-09-07T11:00:00.000Z'), { weekly: false });
+  return composeYesterdayBrief({ events: [] }, new Date('2026-09-07T11:00:00.000Z'));
 }
 
 function fakeDailyBriefEnv(options = {}) {
