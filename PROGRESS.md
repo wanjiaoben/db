@@ -1,5 +1,7 @@
 # db.nice.okinawa Progress
 
+HB-507：仅对齐 bjt home 巡检的现网价格写法及购买链接语言参数；测分价同时匹配“／次”，防止被1,900日元误满足。巡检阈值、定时、发信规则和其它路径不变。12项定向测试及真实首页正反向检查通过。
+
 HB-350 db：BJT 首页巡检改为核对新版首页标题、三档价格、购买按钮链接及购买页 200，避免 HB-347 改版后旧标题契约造成 Daily 假红；BJT 备份 latest manifest 已确认 complete。
 
 INFRA-0904-02 drafts Cloudflare/GitHub configuration snapshots into analytics Worker巡检, with safe name/value redaction, D1 diff storage, dashboard status, and missing-permission reporting.
