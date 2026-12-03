@@ -103,3 +103,5 @@ Wan通过11/26匿名样信后，第二步仅替换Daily Boss Brief正文和标�
 - HB-503（2026-12-03 正式接入）：Wan 10:42 已确认精简样信9c01c3e「daily样信ok 了 先这样」，按交接箱换入19:00正式日报。保留2942f51/HB-507；排版不变，只接只读D1分页读取与既有发送入口；建议页随原daily_brief_sent.reason记为版本化JSON，旧历史按已核对11/25–12/02邮件接续，未知历史省略建议。不加表、不改客户数据/调度/收件人/幂等/配置/面板/db-private。21项邮件测试、45项路径/备份检查、发布门通过；真实12/02数据8站76人20行。仅analytics-only发布；回退worker-prod-HB-507-20261203-bjt-check。发布回执见 /Users/jiajia/repos/HB-503/REPORT.md。
 
 HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从冲绳出发，探索日本 after HB-538. Same configuration contains no other activity locale or ski targets; no new checks, alert settings or website edits.
+
+- HB-567 — 同车增加 activity 韩泰两页大标题巡检，仅新增两个 pageCheck 配置，报警规则与频率不变。
