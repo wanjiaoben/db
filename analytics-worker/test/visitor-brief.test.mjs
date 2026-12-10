@@ -48,11 +48,16 @@ test('real SQLite query handles >1000 rows, boundary times and only approved sit
   assert.equal(result.totals.visitors,1005);assert.equal(result.totals.pageviews,1005);assert.equal(sqls.length,2);
   assert.ok(sqls.every(s=>/^SELECT/.test(s))); sqlite.close();
 });
-test('daily report reads existing analytics tables only, no payment or health services',async()=>{
+test('daily report reads existing analytics and member tables only, no payment or health services',async(t)=>{
+  const network = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected network request'); });
   const sqls=[];
   const DB={prepare(sql){sqls.push(sql);return{bind(){return{all:async()=>({results:[]})}}}}};
   const built=await buildDailyBossBrief({DB,PLUS_INSIGHTS_DB:DB,PLUS_IDENTITY_DB:DB,BJT_KV:{list:async()=>({keys:[],list_complete:true})}},new Date('2026-11-26T11:00:00Z'));
-  assert.equal(built.weekly,true);assert.equal(built.eventsAvailable,true);
-  assert.ok(sqls.length>0 && sqls.every(s=>/^SELECT/.test(s)&&/FROM (visitor_events|events|search_terms)/.test(s)));
+  assert.equal(built.date,'2026-11-25');
+  assert.deepEqual(built.sites,[]);
+  assert.deepEqual(built.weekSites,[]);
+  assert.deepEqual(built.members,{date:'2026-11-25',plus:[],basic:[]});
+  assert.ok(sqls.length>0 && sqls.every(s=>/^SELECT/.test(s)&&/FROM (visitor_events|search_terms|daily_brief_sent|insight_usage|plus_email_sessions)/.test(s)));
+  assert.equal(network.mock.callCount(),0);
   assert.doesNotMatch(renderDailyBossBrief(built),/系统红项|营收|SNS 队列|Review 摘要/);
 });

@@ -76,7 +76,7 @@ BING_SITE_URLS = "https://bjt.nice.okinawa/,https://kiso.nice.okinawa/,https://s
 # Secret required: BING_API_KEY.
 # Alert mail is sent via Resend only on red states or manual admin tests.
 # Secret required: RESEND_API_KEY.
-ALERT_RECIPIENTS = "aboutokinawa@gmail.com"
+ALERT_RECIPIENTS = "zhujiao@nice.okinawa"
 ALERT_FROM_EMAIL = "Nice Okinawa Inquiry <noreply@nice.okinawa>"
 ALERT_SUBJECT_PREFIX = ""
 PATH_CHECK_ALERTS_ENABLED = "1"
@@ -144,7 +144,7 @@ BING_SITE_URLS = "https://bjt.nice.okinawa/,https://kiso.nice.okinawa/,https://s
 # Secret required: BING_API_KEY.
 # Preview uses the same Resend alert contract as production.
 # Secret required: RESEND_API_KEY. Preview test mail subjects are prefixed with [TEST].
-ALERT_RECIPIENTS = "aboutokinawa@gmail.com"
+ALERT_RECIPIENTS = "zhujiao@nice.okinawa"
 ALERT_FROM_EMAIL = "Nice Okinawa Inquiry <noreply@nice.okinawa>"
 ALERT_SUBJECT_PREFIX = "[TEST] "
 PATH_CHECK_ALERTS_ENABLED = "0"

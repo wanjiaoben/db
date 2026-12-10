@@ -2897,7 +2897,7 @@ async function sendTestAlert() {
     });
     const data = await readJsonResponse(res);
     if (!res.ok || !data.ok || !data.sent) throw new Error(data.error || '测试告警发送失败');
-    status.textContent = '已发到 aboutokinawa@gmail.com';
+    status.textContent = '已发到 ' + data.to;
   } catch (e) {
     status.textContent = '发送失败：' + e.message;
   } finally {

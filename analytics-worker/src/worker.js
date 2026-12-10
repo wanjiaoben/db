@@ -60,8 +60,8 @@ const PATH_CHECK_ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
 const PATH_CHECK_ALERT_ESCALATION_MS = 24 * 60 * 60 * 1000;
 const PATH_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 const PATH_CHECK_TIMEOUT_MS = 12000;
-const PATH_CHECK_FAILURE_DEBOUNCE = 3;
-const PATH_CHECK_FAST_FAILURE_DEBOUNCE = 2;
+const PATH_CHECK_FAILURE_DEBOUNCE = 4;
+const PATH_CHECK_FAST_FAILURE_DEBOUNCE = 4;
 const DEPLOYMENT_IN_PROGRESS_ALERT_MS = 30 * 60 * 1000;
 const CONFIG_SNAPSHOT_SOURCE = 'cloudflare-github-config';
 const CONFIG_SNAPSHOT_COMPARISON_SOURCE = 'cloudflare-github-config:comparison-v2';
@@ -5843,6 +5843,7 @@ export {
   sanitizeSecretName,
   sha256Hex,
   shouldSendPathCheckAlert,
+  updatePathCheckState,
   stableFingerprint,
   validateAuditHumanDataPlan,
   validateExpiryConfig
