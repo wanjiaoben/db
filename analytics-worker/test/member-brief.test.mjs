@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {loadMemberBrief,renderMemberBrief,isMemberTestEmail} from '../src/member-brief.js';
+import {loadMemberBrief,renderMemberBrief,isMemberTestEmail,maskMemberEmail} from '../src/member-brief.js';
 import {buildDailyBossBrief,createReadOnlyD1,createReadOnlyKv,sendDailyBossBrief} from '../src/worker.js';
 import {renderYesterdayBrief} from '../src/yesterday-brief.js';
 const now=new Date('2026-12-10T02:00:00Z'), start=Date.parse('2026-12-09T00:00:00+09:00')/1000;
@@ -43,22 +43,46 @@ test('unavailable source fails instead of falsely reporting nobody; empty and HT
  await assert.rejects(loadMemberBrief({},now),/missing_readonly_binding/);
  assert.match(renderMemberBrief({date:'2026-12-09',plus:[],basic:[]}).text,/昨天没有会员登录/);
  const body=renderMemberBrief({date:'2026-12-09',plus:[],basic:[{email:'<img src=x>@example.com',modules:[]}]});
- assert.doesNotMatch(body.html,/<img/);assert.match(body.html,/&lt;img/);
+ assert.doesNotMatch(body.html,/<img/);assert.match(body.html,/&lt;/);
  for(const email of ['cctest@nice.okinawa','probe+1@nice.okinawa','x@monitor.invalid','x@example.test'])assert.equal(isMemberTestEmail(email),true);
  assert.equal(isMemberTestEmail('probert@example.com'),false);
 });
-test('default brief never touches member bindings; explicit sample sends section without DB writes',async()=>{
+test('formal builder includes members; sample renders masked data without DB writes',async()=>{
  let memberReads=0;const base={prepare(){return {bind(){return {async all(){return {results:[]}}}}}}};
- const trap={prepare(){memberReads++;throw Error('must not read')}};
- const report=await buildDailyBossBrief({DB:base,PLUS_INSIGHTS_DB:trap,PLUS_IDENTITY_DB:trap},now);
- assert.equal(memberReads,0);assert.equal(report.members,undefined);
+ const trap={prepare(){memberReads++;throw Error('source unavailable')}};
+ await assert.rejects(buildDailyBossBrief({DB:base,PLUS_INSIGHTS_DB:trap,PLUS_IDENTITY_DB:trap,BJT_KV:{}},now),/source unavailable/);
+ assert.equal(memberReads,1);
  const f=fixture();const original=globalThis.fetch;
  try{
   const sample=await buildDailyBossBrief({DB:base,PLUS_INSIGHTS_DB:binding(f.insights),PLUS_IDENTITY_DB:binding(f.identity),BJT_KV:f.env.bjt},now,{memberSample:true});
   const sent=[];globalThis.fetch=async(_url,init)=>{sent.push(JSON.parse(init.body));return Response.json({id:'sample-fixture'});};
   await sendDailyBossBrief({DB:base,RESEND_API_KEY:'fixture',ALERT_FROM_EMAIL:'Nice Okinawa <noreply@nice.okinawa>'},now,{report:sample,sample:true});
-  assert.equal(sent.length,1);assert.match(sent[0].subject,/样信/);assert.match(sent[0].text,/fast@example.com/);
+  assert.equal(sent.length,1);assert.doesNotMatch(sent[0].subject,/样信/);assert.match(sent[0].text,/f\*{3}@\*{11}/);assert.doesNotMatch(sent[0].text+sent[0].html,/fast@example.com/);
   assert.deepEqual(sent[0].to,['aboutokinawa@gmail.com']);
-  assert.equal(sent[0].text.split('\n\n昨天的会员')[0],renderYesterdayBrief(report).text);
+  assert.equal(sent[0].text.split('\n\n昨天的会员')[0],renderYesterdayBrief(sample).text);
+ }finally{globalThis.fetch=original;f.insights.close();f.identity.close();}
+});
+
+test('HB-742 email masking preserves only first character and at-sign in text and HTML',()=>{
+ assert.equal(maskMemberEmail('abc123@live.com'),'a*****@********');
+ assert.equal(maskMemberEmail('a@b.co'),'a@****');
+ assert.equal(maskMemberEmail('张三@example.com'),'张*@***********');
+ const body=renderMemberBrief({date:'2026-12-09',plus:[{email:'abc123@live.com',totalSeconds:60,modules:[],country:'JP'}],basic:[{email:'other@gmail.com',modules:[]}]});
+ assert.match(body.text,/a\*{5}@\*{8}/);assert.match(body.html,/o\*{4}@\*{9}/);
+ assert.doesNotMatch(body.text+body.html,/abc123|live\.com|other|gmail\.com/);
+});
+
+test('formal mail keeps its subject and recipient and includes the masked member section',async()=>{
+ const f=fixture(),original=globalThis.fetch;
+ const empty={prepare(){return {bind(){return {async all(){return {results:[]}}}}}}};
+ try{
+  const report=await buildDailyBossBrief({DB:empty,PLUS_INSIGHTS_DB:binding(f.insights),PLUS_IDENTITY_DB:binding(f.identity),BJT_KV:f.env.bjt},now);
+  const marker={prepare(){return {async run(){return {meta:{changes:1}}},bind(){return this;}}}};
+  let payload;globalThis.fetch=async(_url,init)=>{payload=JSON.parse(init.body);return Response.json({id:'formal-fixture'});};
+  await sendDailyBossBrief({DB:marker,RESEND_API_KEY:'fixture',ALERT_FROM_EMAIL:'Nice Okinawa <noreply@nice.okinawa>'},now,{report,reason:'cron'});
+  assert.equal(payload.subject,'【Nice Okinawa Daily】12/10｜学习·旅游·二手车');
+  assert.deepEqual(payload.to,['aboutokinawa@gmail.com']);
+  assert.match(payload.text,/昨天的会员/);assert.match(payload.html,/f\*{3}@\*{11}/);
+  assert.doesNotMatch(payload.text+payload.html,/fast@example.com|slow@example.com|basic@example.com/);
  }finally{globalThis.fetch=original;f.insights.close();f.identity.close();}
 });

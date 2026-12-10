@@ -236,7 +236,7 @@ export default {
     if (url.pathname === DAILY_BRIEF_SAMPLE_PATH && (request.method === 'GET' || request.method === 'POST')) {
       if (!requireDashboard(request, env)) return json({ ok: false, error: 'unauthorized' }, request, 403);
       try {
-        const report = await buildDailyBossBrief(env, new Date(), { memberSample: url.searchParams.get('sample') === '1' && url.searchParams.get('members') === '1' });
+        const report = await buildDailyBossBrief(env, new Date());
         if (request.method === 'GET' || url.searchParams.get('dry_run') === '1') {
           return json({ ok: true, sent: false, ...report }, request);
         }
@@ -1632,9 +1632,9 @@ function dailyBriefHasGscEvidence(row) {
   return Boolean(row?.latest_available_date && row?.imported_at);
 }
 
-async function buildDailyBossBrief(env, now = new Date(), options = {}) {
+async function buildDailyBossBrief(env, now = new Date()) {
   const report = await loadYesterdayBrief(env, now, { botCities: BOT_LIKE_CITIES });
-  if (options.memberSample === true) report.members = await loadMemberBrief({
+  report.members = await loadMemberBrief({
     insights: createReadOnlyD1(env.PLUS_INSIGHTS_DB, 'PLUS_INSIGHTS_DB'),
     identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
     bjt: createReadOnlyKv(env.BJT_KV, 'BJT_KV')
@@ -5778,9 +5778,9 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
     claimed = true;
   }
   const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
-  const subject = (sample && report.members ? '【样信】' : '') + buildDailyBriefSubject(report, sample);
+  const subject = buildDailyBriefSubject(report, sample);
   try {
-    const body = appendMemberBrief(renderYesterdayBrief(report), sample ? report.members : null);
+    const body = appendMemberBrief(renderYesterdayBrief(report), report.members);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
     return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report };

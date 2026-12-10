@@ -107,3 +107,5 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 - HB-567 — 同车增加 activity 韩泰两页大标题巡检，仅新增两个 pageCheck 配置，报警规则与频率不变。
 
 - HB-727（2026-12-10）：昨日会员段落候选，仅显式 memberSample 样信启用；24 项专项测试通过，正式 19:00 邮件路径不变、无生产部署。全套 156/157；visitor-brief.test.mjs:55 的旧 weekly 断言在未修改 main 基线同样失败，留待独立修正。
+
+- HB-742（2026-12-10）：沿用已验收HB-727，将会员段接入正式19:00日报，邮箱只保留首字符和@；26项专项通过，收件人与其他段落不变。发布目标仅nice-analytics；旧版本57c0e531-f251-48c6-b2ba-fce2353362e7。

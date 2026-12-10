@@ -1,7 +1,13 @@
-// HB-727: read-only member section, opt-in for the sample only.
+// HB-727/HB-742: read-only member section; mask every email in mail output.
 const MODULES = {study:'Study',mogi:'模拟考',patto:'PATTO',keigo:'敬语',video:'视频',library:'图书室',score_check:'测分',home:'首页',class:'小班课'};
 const clean = value => String(value ?? '').replace(/[\x00-\x1f\x7f]/g,' ').trim();
 const escape = value => clean(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function maskMemberEmail(value) {
+  const parts=clean(value).split('@');
+  if(parts.length!==2 || !parts[0] || !parts[1])return '***';
+  const local=Array.from(parts[0]),domain=Array.from(parts[1]);
+  return local[0]+'*'.repeat(local.length-1)+'@'+'*'.repeat(domain.length);
+}
 export function isMemberTestEmail(value) {
   const email=clean(value).toLowerCase();
   return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /\.(invalid|test)$/.test(email) ||
@@ -75,9 +81,9 @@ export function renderMemberBrief(report) {
   for(const person of report.plus) {
     const time=person.firstLogin?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(person.firstLogin*1000)):'暂无';
     const top=person.modules[0];
-    lines.push(`Plus｜${person.email}｜首次登录 ${time}｜首次登记国家 ${countryName(person.country)}｜共 ${minutes(person.totalSeconds)}｜最久：${top?`${MODULES[top.module]||clean(top.module)} ${minutes(top.seconds)}`:'暂无'}`);
+    lines.push(`Plus｜${maskMemberEmail(person.email)}｜首次登录 ${time}｜首次登记国家 ${countryName(person.country)}｜共 ${minutes(person.totalSeconds)}｜最久：${top?`${MODULES[top.module]||clean(top.module)} ${minutes(top.seconds)}`:'暂无'}`);
   }
-  for(const person of report.basic)lines.push(`Basic｜${person.email}｜${person.modules.map(r=>`${MODULES[r.module]} ${r.count} ${r.module==='mogi'?'次':'题'}`).join('、')}｜时长、城市暂无`);
+  for(const person of report.basic)lines.push(`Basic｜${maskMemberEmail(person.email)}｜${person.modules.map(r=>`${MODULES[r.module]} ${r.count} ${r.module==='mogi'?'次':'题'}`).join('、')}｜时长、城市暂无`);
   if(!lines.length)lines.push('昨天没有会员登录');
   const notes='时间均为日本时间；Plus 为有效使用时长，首次登录不等于首次活动，国家来自首次登记；Basic 使用现有每日计数，模拟考为提交次数。';
   const text=['昨天的会员',`日期：${report.date}`, ...lines,notes].join('\n');
