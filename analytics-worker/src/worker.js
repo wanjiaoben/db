@@ -1,3 +1,4 @@
+import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
@@ -1632,7 +1633,13 @@ function dailyBriefHasGscEvidence(row) {
 }
 
 async function buildDailyBossBrief(env, now = new Date()) {
-  return loadYesterdayBrief(env, now, { botCities: BOT_LIKE_CITIES });
+  const report = await loadYesterdayBrief(env, now, { botCities: BOT_LIKE_CITIES });
+  report.members = await loadMemberBrief({
+    insights: createReadOnlyD1(env.PLUS_INSIGHTS_DB, 'PLUS_INSIGHTS_DB'),
+    identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
+    bjt: createReadOnlyKv(env.BJT_KV, 'BJT_KV')
+  }, now);
+  return report;
 }
 
 export function buildDailyBriefSubject(report, sample = false) {
@@ -1647,7 +1654,7 @@ function dailyBriefJstTime(value) {
 }
 
 export function renderDailyBossBrief(report) {
-  return renderYesterdayBrief(report).text;
+  return appendMemberBrief(renderYesterdayBrief(report), report.members).text;
 }
 
 async function searchConsoleSummary(db, filters) {
@@ -5773,7 +5780,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
   const subject = buildDailyBriefSubject(report, sample);
   try {
-    const body = renderYesterdayBrief(report);
+    const body = appendMemberBrief(renderYesterdayBrief(report), report.members);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
     return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report };

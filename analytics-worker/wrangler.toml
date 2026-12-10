@@ -20,6 +20,17 @@ binding = "PROGRESS_D1"
 database_name = "progress"
 database_id = "bb1b2b68-ace0-4855-8b1c-2e6611c944dd"
 
+# HB-742 member daily report. Access is wrapped by createReadOnlyD1; no migrations/writes.
+[[d1_databases]]
+binding = "PLUS_INSIGHTS_DB"
+database_name = "plus-customer-insights-car5"
+database_id = "4031ec32-5fa5-4fec-ab74-7d84cdf24b6a"
+
+[[d1_databases]]
+binding = "PLUS_IDENTITY_DB"
+database_name = "plus-sandbox-identity-v1"
+database_id = "4e07efca-411c-4d4f-9bf8-7c79bb74ba55"
+
 [[kv_namespaces]]
 binding = "BJT_KV"
 id = "fc382800625e42b7bbfe13830dd39e82"

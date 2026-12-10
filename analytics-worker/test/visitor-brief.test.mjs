@@ -51,7 +51,7 @@ test('real SQLite query handles >1000 rows, boundary times and only approved sit
 test('daily report reads existing analytics tables only, no payment or health services',async()=>{
   const sqls=[];
   const DB={prepare(sql){sqls.push(sql);return{bind(){return{all:async()=>({results:[]})}}}}};
-  const built=await buildDailyBossBrief({DB},new Date('2026-11-26T11:00:00Z'));
+  const built=await buildDailyBossBrief({DB,PLUS_INSIGHTS_DB:DB,PLUS_IDENTITY_DB:DB,BJT_KV:{list:async()=>({keys:[],list_complete:true})}},new Date('2026-11-26T11:00:00Z'));
   assert.equal(built.weekly,true);assert.equal(built.eventsAvailable,true);
   assert.ok(sqls.length>0 && sqls.every(s=>/^SELECT/.test(s)&&/FROM (visitor_events|events|search_terms)/.test(s)));
   assert.doesNotMatch(renderDailyBossBrief(built),/系统红项|营收|SNS 队列|Review 摘要/);
