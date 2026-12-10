@@ -109,3 +109,5 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 - HB-727（2026-12-10）：昨日会员段落候选，仅显式 memberSample 样信启用；24 项专项测试通过，正式 19:00 邮件路径不变、无生产部署。全套 156/157；visitor-brief.test.mjs:55 的旧 weekly 断言在未修改 main 基线同样失败，留待独立修正。
 
 - HB-742（2026-12-10）：沿用已验收HB-727，将会员段接入正式19:00日报，邮箱只保留首字符和@；26项专项通过，收件人与其他段落不变。发布目标仅nice-analytics；旧版本57c0e531-f251-48c6-b2ba-fce2353362e7。
+
+- HB-769（2026-12-11）：统一告警线改发 zhujiao@nice.okinawa，客人路径巡检普通及超时/整组失败均连续4次才报；原15分钟cron、恢复与24h重发保持。19:00日报仍发aboutokinawa。测试告警提示显示接口实际收件人；161项测试全过，修正一条旧周报断言以匹配既有昨日/会员日报；发布门通过。仅nice-analytics发布，回退源码0321c7c/worker-prod-HB-742-20261210-members-masked；发布与指定单封测试信回执见HB-769交接报告。

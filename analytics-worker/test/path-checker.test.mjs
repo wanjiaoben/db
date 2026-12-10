@@ -1,14 +1,53 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 
 import {
   PATH_CHECK_BASELINES,
   checkPathContract,
   isFastPathCheckFailure,
   shouldSendPathCheckAlert,
+  updatePathCheckState,
   stableFingerprint
 } from '../src/worker.js';
+
+test('path failures including timeout wait for the fourth consecutive check and reset after recovery', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+  sqlite.exec(schema.match(/CREATE TABLE IF NOT EXISTS path_check_state \([\s\S]*?\n\)/)[0]);
+  const DB = {
+    prepare(sql) {
+      return { bind(...args) { return {
+        first: async () => sqlite.prepare(sql).get(...args),
+        run: async () => sqlite.prepare(sql).run(...args)
+      }; } };
+    }
+  };
+  try {
+    for (const [key, status, error, groupFailure] of [
+      ['timeout', 0, 'timeout', true],
+      ['server', 503, 'status_503', true],
+      ['contract', 200, 'missing_text', false]
+    ]) {
+      const failure = { key, label: key, url: 'https://example.test/', ok: false,
+        critical: true, status, error, fingerprint: stableFingerprint(key) };
+      for (let count = 1; count <= 4; count++) {
+        const state = await updatePathCheckState({ DB }, failure, new Date(Date.UTC(2026, 11, 11, 0, count * 15)), groupFailure);
+        assert.equal(state.threshold, 4);
+        assert.equal(state.consecutive_failures, count);
+        assert.equal(state.should_alert, count === 4, `${key}, failure ${count}`);
+      }
+      const recovered = await updatePathCheckState({ DB }, { ...failure, ok: true }, new Date('2026-12-11T01:15:00Z'), false);
+      assert.equal(recovered.status, 'green');
+      assert.equal(recovered.consecutive_failures, 0);
+      assert.equal(recovered.should_alert, false);
+      const next = await updatePathCheckState({ DB }, failure, new Date('2026-12-11T01:30:00Z'), groupFailure);
+      assert.equal(next.consecutive_failures, 1);
+      assert.equal(next.should_alert, false);
+    }
+  } finally { sqlite.close(); }
+});
 
 test('path checker baseline covers customer-facing pages and APIs', () => {
   const keys = new Set(PATH_CHECK_BASELINES.map((target) => target.key));

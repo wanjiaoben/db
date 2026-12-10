@@ -82,7 +82,7 @@ test('Search Console cron and email configuration are explicit', () => {
   assert.match(wrangler, /GSC_SITE_URLS = "sc-domain:bjt\.nice\.okinawa/);
   assert.match(wrangler, /BING_SITE_URLS = "https:\/\/bjt\.nice\.okinawa\//);
   assert.match(wrangler, /BING_API_KEY/);
-  assert.match(wrangler, /ALERT_RECIPIENTS = "aboutokinawa@gmail\.com"/);
+  assert.match(wrangler, /ALERT_RECIPIENTS = "zhujiao@nice\.okinawa"/);
   assert.doesNotMatch(wrangler, /GSC_WEEKLY_REPORT_EMAIL/);
   assert.doesNotMatch(wrangler, /ALERT_EMAIL_ALLOWLIST/);
   assert.doesNotMatch(wrangler, /WAN_ALERT_EMAIL/);

@@ -43,7 +43,11 @@ and the rest of the email continues.
 The monthly alert-channel self-check records status only and does not send a
 green email. System notification recipients are configured only through
 `ALERT_RECIPIENTS`; production and preview currently use
-`aboutokinawa@gmail.com`.
+`zhujiao@nice.okinawa`. The Daily Boss Brief keeps its separate recipient.
+
+Customer-path alerts require four consecutive failures, including timeouts and
+group failures, on the existing 15-minute schedule. Recovery and 24-hour repeat
+rules are unchanged.
 
 Admins can force a channel self-check with `POST /alerts/self-check?force=1`.
 
