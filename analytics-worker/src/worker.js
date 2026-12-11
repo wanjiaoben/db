@@ -1,6 +1,6 @@
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadIncomeBrief, prependIncomeBrief } from './income-brief.js';
-import { loadMonthlyIncome, runMonthlyIncome } from './monthly-income.js';
+import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth } from './monthly-income.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
@@ -5780,6 +5780,14 @@ async function markDailyBriefFailed(env, key, error, now) {
   `).bind(clean(error?.message || String(error), 300), failedAt, key).run();
 }
 
+export async function sendMonthlyIncomeFailureAlert(env, now) {
+  const month = previousIncomeMonth(now).month;
+  const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
+  return sendAlertEmail(config, `[Nice Dashboard] 月收入 Excel 发送失败 ${month}`,
+    '月收入 Excel 未确认发送成功。请检查来源及发信回执后处理；不要直接重发。日常日报不受影响。', undefined,
+    { idempotencyKey: `monthly-income-failure:${month}` });
+}
+
 async function sendMonthlyIncomeIfDue(env, now, sample) {
   if (sample) return { sent: false, reason: 'daily_sample' };
   try {
@@ -5801,6 +5809,7 @@ async function sendMonthlyIncomeIfDue(env, now, sample) {
     });
   } catch {
     // Keep the regular daily email intact and never expose customer rows in errors.
+    await sendMonthlyIncomeFailureAlert(env, now).catch(() => console.error('monthly_income_failure_notification_failed'));
     return { sent: false, reason: 'monthly_income_failed_review_required' };
   }
 }

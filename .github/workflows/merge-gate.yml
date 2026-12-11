@@ -36,3 +36,7 @@ jobs:
       - name: Test Progress backup environment health checks
         working-directory: analytics-worker
         run: npm run test:backup-health
+
+      - name: Test income approval gate and daily privacy boundary
+        working-directory: analytics-worker
+        run: node --test test/monthly-income.test.mjs test/income-brief.test.mjs test/member-brief.test.mjs

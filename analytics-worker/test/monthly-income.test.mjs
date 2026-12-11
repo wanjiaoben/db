@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {previousIncomeMonth,monthlyIncomeReport,monthlyIncomeMessage,runMonthlyIncome,MONTHLY_INCOME_ENABLED,loadMonthlyIncome} from '../src/monthly-income.js';
 import {loadIncomeOrders} from '../src/income-brief.js';
+import {sendMonthlyIncomeFailureAlert} from '../src/worker.js';
 const range=previousIncomeMonth(new Date('2026-12-01T10:00:00Z'));
 const order=(extra={})=>({site:'bjt（含 KISO）',channel:'PayPal',amount:1900,currency:'JPY',paid_at:'2026-11-05T12:00:00Z',refunded:false,details:{product:'课程',email:'buyer@example.test',location:'JP'},...extra});
 const sources=(orders=[order()])=>[{site:'bjt（含 KISO）',ok:true,orders},{site:'Progress',ok:true,orders:[]},{site:'Plus',ok:false,reason:'暂未接入',orders:[]}];
@@ -60,4 +61,14 @@ test('uncertain delivery is not automatically retried after claim',async()=>{
  let claimed=false,sends=0;
  const deps={enabled:true,now:new Date('2026-12-01T10:00:00Z'),owner:'owner@example.test',load:async()=>fixture(),claim:async()=>{if(claimed)return false;claimed=true;return true;},send:async()=>{sends++;throw Error('timeout');},markSent:()=>assert.fail('mark')};
  await assert.rejects(runMonthlyIncome(deps),/timeout/);assert.equal((await runMonthlyIncome(deps)).reason,'already_claimed');assert.equal(sends,1);
+});
+
+test('monthly failure notification goes only to owner, has JST month and no customer data',async()=>{
+ const original=globalThis.fetch;let body,headers;
+ globalThis.fetch=async(url,opts)=>{assert.equal(url,'https://api.resend.com/emails');body=JSON.parse(opts.body);headers=opts.headers;return Response.json({id:'alert-test'});};
+ try{
+  await sendMonthlyIncomeFailureAlert({RESEND_API_KEY:'test-key',ALERT_FROM_EMAIL:'test@example.test',ALERT_RECIPIENTS:'someone@example.test'},new Date('2026-11-30T15:00:00Z'));
+  assert.deepEqual(body.to,['aboutokinawa@gmail.com']);assert.equal(body.cc,undefined);assert.equal(body.attachments,undefined);
+  assert.match(body.subject,/2026-11$/);assert.equal(headers['Idempotency-Key'],'monthly-income-failure:2026-11');assert.match(body.text,/不要直接重发/);
+ }finally{globalThis.fetch=original;}
 });
