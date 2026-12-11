@@ -59,7 +59,8 @@ test('formal builder includes members; sample renders masked data without DB wri
   await sendDailyBossBrief({DB:base,RESEND_API_KEY:'fixture',ALERT_FROM_EMAIL:'Nice Okinawa <noreply@nice.okinawa>'},now,{report:sample,sample:true});
   assert.equal(sent.length,1);assert.doesNotMatch(sent[0].subject,/样信/);assert.match(sent[0].text,/f\*{3}@\*{11}/);assert.doesNotMatch(sent[0].text+sent[0].html,/fast@example.com/);
   assert.deepEqual(sent[0].to,['aboutokinawa@gmail.com']);
-  assert.equal(sent[0].text.split('\n\n昨天的会员')[0],renderYesterdayBrief(sample).text);
+  assert.ok(sent[0].text.startsWith('今天的收入\n'));
+  assert.ok(sent[0].text.split('\n\n昨天的会员')[0].endsWith('\n\n'+renderYesterdayBrief(sample).text));
  }finally{globalThis.fetch=original;f.insights.close();f.identity.close();}
 });
 
