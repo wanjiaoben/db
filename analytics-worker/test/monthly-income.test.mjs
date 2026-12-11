@@ -47,9 +47,9 @@ test('test sends only owner; approved message uses accountant and owner cc',()=>
  const sample=monthlyIncomeMessage(fixture(),'owner@example.test',{sample:true});assert.deepEqual(sample.to,['owner@example.test']);assert.equal(sample.cc,undefined);assert.match(sample.subject,/^\[TEST\] CATALINA JAPAN 收入明细 2026年11月$/);
  const live=monthlyIncomeMessage(fixture(),'owner@example.test');assert.deepEqual(live.to,['kreuzweiaya@gmail.com']);assert.deepEqual(live.cc,['owner@example.test']);
 });
-test('default approval gate performs no reads, writes or sends',async()=>{
- assert.equal(MONTHLY_INCOME_ENABLED,false);
- const r=await runMonthlyIncome({now:new Date('2026-12-01T10:00:00Z'),load:()=>assert.fail('read'),claim:()=>assert.fail('write'),send:()=>assert.fail('send')});assert.equal(r.reason,'awaiting_owner_review');
+test('approved release is enabled; explicitly disabled gate performs no reads, writes or sends',async()=>{
+ assert.equal(MONTHLY_INCOME_ENABLED,true);
+ const r=await runMonthlyIncome({enabled:false,now:new Date('2026-12-01T10:00:00Z'),load:()=>assert.fail('read'),claim:()=>assert.fail('write'),send:()=>assert.fail('send')});assert.equal(r.reason,'awaiting_owner_review');
 });
 test('approved schedule checks first day in JST and preserves at-most-once claim',async()=>{
  let claims=new Set(),sent=0,marked=0;

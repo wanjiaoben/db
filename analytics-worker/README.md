@@ -210,11 +210,11 @@ The current tracking script records:
 
 It does not store full IP addresses or personal form contents.
 ++ b/analytics-worker/README.md
-# HB-779 月收入 Excel（待 Wan 验收）
+# HB-779 月收入 Excel
 
 `monthly-income.js` 复用 HB-778 的只读来源、测试单过滤、去重及退款规则。上月以 JST 自然月界定；Excel 每笔日元已付款订单一行，合计为公式，缺失字段标“未记录”，Plus 未接入明确显示。普通日报仍不带订单邮箱或 IP。
 
-现有 Resend 支持附件与 cc。月报接在 `sendDailyBossBrief` 内，不新增 cron；候选 `MONTHLY_INCOME_ENABLED=false`，未收到 Wan 对 2026-11 测试附件的“过”不得启用或上线。测试收件人仅 Wan，无 cc；开启后的固定收件人为会计，cc 原日报地址。
+现有 Resend 支持附件与 cc。月报接在 `sendDailyBossBrief` 内，不新增 cron。Wan 于2026-12-11验收已送达的2026-11测试附件并回复“过”，本次将 `MONTHLY_INCOME_ENABLED=true`。测试收件人仅 Wan，无 cc；正式固定收件人为会计，cc 原日报地址。每月1日19:00 JST随既有日报触发，不补发历史月报。
 
 月报使用现有 analytics `daily_brief_sent` 表的 `monthly-income:YYYY-MM` 键进行原子领取，并带 Resend 幂等键；已领取后任何不确定发送/回执均不自动重发，保留人工核对恢复。来源异常在领取前阻断，月报失败不改变日报状态。Excel 文本按 inline string 序列化，不能注入公式；文件超过20MiB拒绝发送。
 

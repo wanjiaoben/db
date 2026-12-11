@@ -1,8 +1,8 @@
 import {loadIncomeOrders,summarizeIncome} from './income-brief.js';
 import {monthlyXlsx} from './monthly-xlsx.js';
 
-// Enabling requires Wan's review of the November test attachment and a new release.
-export const MONTHLY_INCOME_ENABLED = false;
+// Wan approved the delivered November test attachment in chat on 2026-12-11 (HB-779).
+export const MONTHLY_INCOME_ENABLED = true;
 export const ACCOUNTANT_RECIPIENT = 'kreuzweiaya@gmail.com';
 export const MONTHLY_BODY = '附件是上月各付款渠道的收入明细，请查收。';
 
