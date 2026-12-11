@@ -31,12 +31,28 @@ stores them in Cloudflare D1, and serves dashboard summaries to `db.nice.okinawa
 
 The Daily Boss Brief reads the JST day window from midnight through generation
 time and sends one system email to `aboutokinawa@gmail.com`. It runs from the
-scheduled cron at 20:00 JST (`0 11 * * *` UTC), and the dashboard-key protected
+scheduled cron at 19:00 JST (`0 10 * * *` UTC), and the dashboard-key protected
 manual endpoint can trigger the same send path. `GET` or `?dry_run=1` only
 renders the report. The previous 08:30 summary cron is not configured. Review
 tasks can be connected through the existing API by setting
 `REVIEW_TASK_API_URL`; if any source is unavailable, that section shows `— / EI`
 and the rest of the email continues.
+
+HB-778 prepends today's income (JST midnight through generation time) to the
+existing yesterday visitor/member sections. It reads BJT/KISO PayPal metadata
+through the existing read-only KV wrapper and Progress PayPal/Stripe orders
+through the existing read-only D1 binding. Only live, paid JPY orders count;
+test orders and refunded orders do not. Refund counts use `refunded_at`, or
+the refund record's `updated_at` when no dedicated refund timestamp exists.
+The mail shows channel totals, site totals, and a separate refund count.
+Missing sources are explicitly unavailable, never silently treated as zero.
+
+Plus currently shows `Plus 暂未接入`: the existing private payment Sheet receives
+authenticated writes but its Apps Script has no read API, and the analytics
+Worker has no existing permission to read that Sheet. No payment database
+binding, credentials, cron, or email service were added. Totals explicitly
+cover connected sources only. `income-brief.js` keeps the normalized read and
+range summarization separate for reuse by the authorized monthly report.
 
 ## Alert Channel Self-Check
 

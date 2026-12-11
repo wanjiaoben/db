@@ -1,4 +1,5 @@
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
+import { loadIncomeBrief, prependIncomeBrief } from './income-brief.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
@@ -1639,7 +1640,15 @@ async function buildDailyBossBrief(env, now = new Date()) {
     identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
     bjt: createReadOnlyKv(env.BJT_KV, 'BJT_KV')
   }, now);
+  report.income = await loadDailyIncome(env, now);
   return report;
+}
+
+export async function loadDailyIncome(env, now = new Date()) {
+  return loadIncomeBrief({
+    readBjtOrders: () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true),
+    progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1')
+  }, now);
 }
 
 export function buildDailyBriefSubject(report, sample = false) {
@@ -1654,7 +1663,7 @@ function dailyBriefJstTime(value) {
 }
 
 export function renderDailyBossBrief(report) {
-  return appendMemberBrief(renderYesterdayBrief(report), report.members).text;
+  return prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income).text;
 }
 
 async function searchConsoleSummary(db, filters) {
@@ -3367,18 +3376,20 @@ function auditDedupeRank(order) {
   return paid * 1000000000000000 + auditOrderTimeMs(order);
 }
 
-async function listAuditKvJson(kv, prefix) {
+async function listAuditKvJson(kv, prefix, strict = false) {
   const rows = [];
   let cursor;
   do {
     const page = await kv.list({ prefix, cursor, limit: 1000 });
+    if (strict && (!Array.isArray(page.keys) || (!page.list_complete && (!page.cursor || page.cursor === cursor)))) throw Error('income_kv_list_incomplete');
     for (const item of page.keys || []) rows.push(item.name);
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   const out = [];
   for (let i = 0; i < rows.length; i += 20) {
     const chunk = await Promise.all(rows.slice(i, i + 20).map(async (key) => {
-      const value = await kv.get(key, { type: 'json' }).catch(() => null);
+      const value = await kv.get(key, { type: 'json' }).catch(error => { if (strict) throw error; return null; });
+      if (strict && (!value || typeof value !== 'object' || Array.isArray(value))) throw Error('income_kv_record_unavailable');
       return value && typeof value === 'object' && !Array.isArray(value) ? { key, value } : null;
     }));
     out.push(...chunk.filter(Boolean));
@@ -5780,7 +5791,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
   const subject = buildDailyBriefSubject(report, sample);
   try {
-    const body = appendMemberBrief(renderYesterdayBrief(report), report.members);
+    const body = prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
     return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report };
