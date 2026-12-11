@@ -53,6 +53,25 @@ test('source failures never masquerade as zero income or leak raw errors', async
   assert.doesNotMatch(text,/今天没有新收入|secret@example|1\.2\.3\.4/);
 });
 
+test('ordinary buyer emails containing probe/demo/internal are not test orders', async () => {
+  const emails=['probert@example.com','democracy@example.com','internal-sales@example.com'];
+  const report=summarizeIncome(await loadIncomeOrders({
+    readBjtOrders:async()=>emails.map((email,i)=>order('real-'+i,{email})),
+    progress:progressDb(emails.map((email,i)=>({order_id:'p'+i,email})))
+  }),incomeDayRange(now));
+  assert.equal(report.sites[0].count,3);assert.equal(report.sites[1].count,3);
+});
+
+test('malformed JPY in one source cannot stop the other source or the existing mail',async()=>{
+  const report=summarizeIncome(await loadIncomeOrders({
+    readBjtOrders:async()=>[order('fraction',{amount:1.5})],progress:progressDb([{}])
+  }),incomeDayRange(now));
+  assert.equal(report.sites[0].ok,false);assert.equal(report.sites[1].ok,true);
+  assert.deepEqual(report.total,{count:1,amount:3900});
+  const old={text:'original visitor/member report',html:'<main>original visitor/member report</main>'};
+  assert.ok(prependIncomeBrief(old,report).text.endsWith(old.text));
+});
+
 test('failed KV record or incomplete pagination makes the entire BJT source unavailable',async()=>{
   for(const kv of [
     {list:async()=>({keys:[{name:'paypal_order_meta:x'}],list_complete:true}),get:async()=>null},
@@ -66,6 +85,9 @@ test('failed KV record or incomplete pagination makes the entire BJT source unav
 test('refund before paid duplicate wins; no creation-date fallback for missing payment time',async()=>{
   const deps={readBjtOrders:async()=>[order('x',{status:'refunded',updated_at:'2026-12-11T02:00:00Z'}),order('x')],progress:progressDb()};
   let report=summarizeIncome(await loadIncomeOrders(deps),incomeDayRange(now));
+  assert.equal(report.total.count,0);assert.equal(report.refunds,1);
+  deps.readBjtOrders=async()=>[order('x',{refunded_amount:100,updated_at:'2026-12-11T01:00:00Z'}),order('x',{updated_at:'2026-12-11T02:00:00Z'})];
+  report=summarizeIncome(await loadIncomeOrders(deps),incomeDayRange(now));
   assert.equal(report.total.count,0);assert.equal(report.refunds,1);
   deps.readBjtOrders=async()=>[order('x',{captured_at:null,created_at:'2026-12-11T02:00:00Z'})];
   report=summarizeIncome(await loadIncomeOrders(deps),incomeDayRange(now));

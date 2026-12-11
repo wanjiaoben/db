@@ -6,6 +6,7 @@ const refundStatuses = new Set(['refunded', 'partially_refunded', 'partially-ref
 const lower = value => String(value ?? '').trim().toLowerCase();
 const millis = value => Date.parse(value || '');
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isRefunded = row => refundStatuses.has(lower(row.status)) || Boolean(row.refunded_at) || Number(row.refunded_amount || 0) > 0;
 
 export function incomeDayRange(now = new Date()) {
   const date = new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10);
@@ -13,9 +14,11 @@ export function incomeDayRange(now = new Date()) {
 }
 
 function testOrder(row, key = '') {
-  return Boolean(row.probe_id) || /cctest|cc-test|regtest|internal|demo|probe|synthetic|sandbox/.test(
-    [key, row.order_id, row.email, row.source, row.status, row.plan, row.product_type, row.service, row.paypal_env].map(lower).join(' ')
-  ) || /\.(invalid|test)$/.test(lower(row.email));
+  const email = lower(row.email);
+  return Boolean(row.probe_id) || /^(cctest|cc-test|regtest|probe|synthetic)([+._-]|@)/.test(email) ||
+    /\.(invalid|test)$/.test(email) ||
+    [key, row.order_id, row.source, row.status, row.plan, row.product_type, row.service, row.paypal_env]
+      .some(value => /(^|[:+._/\s-])(cctest|cc-test|regtest|internal|demo|probe|synthetic|sandbox)($|[:+._/\s-])/.test(lower(value)));
 }
 
 function dedupeBjt(pairs) {
@@ -25,7 +28,7 @@ function dedupeBjt(pairs) {
     // Match the existing audit collector's legacy identity fallback.
     const id = row.order_id || [lower(row.email), row.currency, row.amount, String(row.captured_at || row.created_at || row.updated_at || '').slice(0, 16)].join(':');
     const previous = orders.get(id);
-    const rank = value => (refundStatuses.has(lower(value.status)) || value.refunded_at ? 2 : paidStatuses.has(lower(value.status)) ? 1 : 0) * 1e15 + (millis(value.updated_at || value.captured_at || value.created_at) || 0);
+    const rank = value => (isRefunded(value) ? 2 : paidStatuses.has(lower(value.status)) ? 1 : 0) * 1e15 + (millis(value.updated_at || value.captured_at || value.created_at) || 0);
     if (!previous || rank(row) > rank(previous)) orders.set(id, row);
   }
   return [...orders.values()];
@@ -33,7 +36,7 @@ function dedupeBjt(pairs) {
 
 function normalize(row, site, provider) {
   const status = lower(row.status);
-  const refunded = refundStatuses.has(status) || Boolean(row.refunded_at) || Number(row.refunded_amount || 0) > 0;
+  const refunded = isRefunded(row);
   const paid = paidStatuses.has(status) && !refunded;
   if (!paid && !refunded) return null;
   const channel = CHANNELS.find(name => lower(name) === lower(provider));
@@ -43,7 +46,9 @@ function normalize(row, site, provider) {
   if (!channel || !Number.isFinite(millis(paidAt)) || (refunded && !Number.isFinite(millis(refundAt)))) throw Error('income_invalid_order');
   const amount = Number(row.amount);
   if (row.amount === null || row.amount === undefined || row.amount === '' || !Number.isFinite(amount) || amount < 0) throw Error('income_invalid_amount');
-  return { site, channel, amount, currency: String(row.currency || '').toUpperCase(), paid_at: paidAt, refunded_at: refundAt, refunded };
+  const currency = String(row.currency || '').toUpperCase();
+  if (!currency || (currency === 'JPY' && !Number.isSafeInteger(amount))) throw Error('income_invalid_currency_amount');
+  return { site, channel, amount, currency, paid_at: paidAt, refunded_at: refundAt, refunded };
 }
 
 // Same normalized records can be used by the separately authorized monthly task.
