@@ -1,4 +1,4 @@
-// HB-778: read-only order summaries. Never return customer email/IP in a report.
+// HB-778: read-only summaries omit identity; HB-779 explicitly opts into private export details.
 const CHANNELS = ['PayPal', 'Square', 'Stripe'];
 const SITES = ['bjt（含 KISO）', 'Progress', 'Plus'];
 const paidStatuses = new Set(['paid', 'captured', 'completed']);
@@ -34,7 +34,7 @@ function dedupeBjt(pairs) {
   return [...orders.values()];
 }
 
-function normalize(row, site, provider) {
+function normalize(row, site, provider, includeDetails = false) {
   const status = lower(row.status);
   const refunded = isRefunded(row);
   const paid = paidStatuses.has(status) && !refunded;
@@ -48,15 +48,26 @@ function normalize(row, site, provider) {
   if (row.amount === null || row.amount === undefined || row.amount === '' || !Number.isFinite(amount) || amount < 0) throw Error('income_invalid_amount');
   const currency = String(row.currency || '').toUpperCase();
   if (!currency || (currency === 'JPY' && !Number.isSafeInteger(amount))) throw Error('income_invalid_currency_amount');
-  return { site, channel, amount, currency, paid_at: paidAt, refunded_at: refundAt, refunded };
+  const normalized = { site, channel, amount, currency, paid_at: paidAt, refunded_at: refundAt, refunded };
+  if (includeDetails) {
+    const products = Array.isArray(row.products) ? row.products.map(p => typeof p === 'string' ? p : p?.name || p?.title || p?.product_type || p?.sku || '').filter(Boolean).join('、') : '';
+    const planLabel = { '10d': '10天（10d）', '1m': '1个月（1m）', '3m': '3个月（3m）' }[row.plan] || row.plan;
+    const country = String(row.ip_country || row.paypal_payer_country || '').toUpperCase();
+    normalized.details = {
+      product: products ? `单品：${products}` : row.service ? `服务：${row.service}` : planLabel ? `套餐：${planLabel}` : row.product_type || row.product_kind || '',
+      email: row.email || '',
+      location: row.ip || (country ? `${country === 'JP' ? '日本' : '海外'}（${country}）` : row.buyer_location_label || '')
+    };
+  }
+  return normalized;
 }
 
 // Same normalized records can be used by the separately authorized monthly task.
-export async function loadIncomeOrders({ readBjtOrders, progress }) {
+export async function loadIncomeOrders({ readBjtOrders, progress }, { includeDetails = false } = {}) {
   const bjt = async () => {
     try {
       const rows = dedupeBjt(await readBjtOrders());
-      return { site: SITES[0], ok: true, orders: rows.map(row => normalize(row, SITES[0], 'PayPal')).filter(Boolean) };
+      return { site: SITES[0], ok: true, orders: rows.map(row => normalize(row, SITES[0], 'PayPal', includeDetails)).filter(Boolean) };
     } catch { return { site: SITES[0], ok: false, reason: '读取失败', orders: [] }; }
   };
   const progressOrders = async () => {
@@ -66,7 +77,7 @@ export async function loadIncomeOrders({ readBjtOrders, progress }) {
         FROM orders WHERE LOWER(status) IN ('paid','refunded','partially_refunded','partially-refunded')
         AND (LOWER(paypal_env)='live' OR LOWER(paypal_env)='stripe-live')`).all();
       if (result.success === false || !Array.isArray(result.results)) throw Error('income_query_failed');
-      return { site: SITES[1], ok: true, orders: result.results.filter(row => !testOrder(row)).map(row => normalize(row, SITES[1], row.payment_provider || 'paypal')).filter(Boolean) };
+      return { site: SITES[1], ok: true, orders: result.results.filter(row => !testOrder(row)).map(row => normalize(row, SITES[1], row.payment_provider || 'paypal', includeDetails)).filter(Boolean) };
     } catch { return { site: SITES[1], ok: false, reason: '读取失败', orders: [] }; }
   };
   return [...await Promise.all([bjt(), progressOrders()]), { site: SITES[2], ok: false, reason: '暂未接入', orders: [] }];

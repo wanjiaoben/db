@@ -1,5 +1,6 @@
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadIncomeBrief, prependIncomeBrief } from './income-brief.js';
+import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth } from './monthly-income.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
@@ -5650,19 +5651,22 @@ export function buildAlertEmailPreview(env, status, redItems) {
   return { subject, text, recipient: getAlertRecipient(env) };
 }
 
-async function sendAlertEmail(config, subject, text, html) {
+async function sendAlertEmail(config, subject, text, html, options = {}) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${config.apiKey}`,
-      'content-type': 'application/json'
+      'content-type': 'application/json',
+      ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {})
     },
     body: JSON.stringify({
       from: config.from,
       to: [config.to],
       subject,
       text,
-      ...(html ? { html } : {})
+      ...(html ? { html } : {}),
+      ...(options.cc ? { cc: options.cc } : {}),
+      ...(options.attachments ? { attachments: options.attachments } : {})
     })
   });
   const data = await res.json().catch(() => ({}));
@@ -5776,6 +5780,40 @@ async function markDailyBriefFailed(env, key, error, now) {
   `).bind(clean(error?.message || String(error), 300), failedAt, key).run();
 }
 
+export async function sendMonthlyIncomeFailureAlert(env, now) {
+  const month = previousIncomeMonth(now).month;
+  const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
+  return sendAlertEmail(config, `[Nice Dashboard] 月收入 Excel 发送失败 ${month}`,
+    '月收入 Excel 未确认发送成功。请检查来源及发信回执后处理；不要直接重发。日常日报不受影响。', undefined,
+    { idempotencyKey: `monthly-income-failure:${month}` });
+}
+
+async function sendMonthlyIncomeIfDue(env, now, sample) {
+  if (sample) return { sent: false, reason: 'daily_sample' };
+  try {
+    return await runMonthlyIncome({ now, owner: DAILY_BRIEF_RECIPIENT,
+      load: () => loadMonthlyIncome({
+        readBjtOrders: () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true),
+        progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1')
+      }, now),
+      claim: async (key) => {
+        await ensureDailyBriefSentTable(env);
+        const result = await env.DB.prepare(`INSERT INTO daily_brief_sent (key,jst_date,status,started_at,reason,updated_at)
+          VALUES (?,?,'sending',?,'monthly-income',?) ON CONFLICT(key) DO NOTHING`)
+          .bind(key,jstDateKey(now),now.toISOString(),now.toISOString()).run();
+        return Number(result?.meta?.changes ?? result?.changes ?? 0) > 0;
+      },
+      send: (message,key) => sendAlertEmail(getAlertConfig({...env,ALERT_RECIPIENTS:message.to[0]}),message.subject,message.text,undefined,
+        {cc:message.cc,attachments:message.attachments,idempotencyKey:key}),
+      markSent: (key,subject) => markDailyBriefSent(env,key,subject,now)
+    });
+  } catch {
+    // Keep the regular daily email intact and never expose customer rows in errors.
+    await sendMonthlyIncomeFailureAlert(env, now).catch(() => console.error('monthly_income_failure_notification_failed'));
+    return { sent: false, reason: 'monthly_income_failed_review_required' };
+  }
+}
+
 async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const report = options.report || await buildDailyBossBrief(env, now);
   const sample = options.sample === true;
@@ -5784,7 +5822,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   if (!sample) {
     const claim = await claimDailyBriefSend(env, sentKey, jstDateKey(now), now, dailyBriefReason(options.reason, report));
     if (!claim.acquired) {
-      return { sent: false, skipped: true, reason: 'already_sent', key: sentKey, subject: buildDailyBriefSubject(report, false), report };
+      return { sent: false, skipped: true, reason: 'already_sent', key: sentKey, subject: buildDailyBriefSubject(report, false), report, monthly: await sendMonthlyIncomeIfDue(env,now,sample) };
     }
     claimed = true;
   }
@@ -5794,7 +5832,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
     const body = prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
-    return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report };
+    return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report, monthly: await sendMonthlyIncomeIfDue(env,now,sample) };
   } catch (error) {
     if (!sample && claimed) {
       await markDailyBriefFailed(env, sentKey, error, now).catch(() => {});

@@ -113,3 +113,7 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 - HB-769（2026-12-11）：统一告警线改发 zhujiao@nice.okinawa，客人路径巡检普通及超时/整组失败均连续4次才报；原15分钟cron、恢复与24h重发保持。19:00日报仍发aboutokinawa。测试告警提示显示接口实际收件人；161项测试全过，修正一条旧周报断言以匹配既有昨日/会员日报；发布门通过。仅nice-analytics发布，回退源码0321c7c/worker-prod-HB-742-20261210-members-masked；发布与指定单封测试信回执见HB-769交接报告。
 
 - HB-778：19:00 日报新增当天 JST 收入（渠道／站点／总计、退款单列）；BJT 含 KISO＋Progress 只读，Plus 按授权降级显示暂未接入。真实匿名数据核对 BJT 12/08 PayPal 1笔1900円、Progress 11/28 Stripe 1笔550円一致；未改付款流程、生产数据、绑定、定时和收件人。发布回执见 HB-778 报告。
+# HB-779 — 月收入 Excel 已获验收（2026-12-11）
+
+基于已上线 HB-778，复用只读来源生成上月逐笔 Excel，固定会计收件人与 Wan cc。11月明细13笔54,950日元，Plus暂未接入；179项测试及独立验收通过。测试邮件01a262f9-532b-7c3e-9e2d-1b4816f96afb已仅发Wan并送达；Wan于2026-12-11回复“过”，批准开启每月1日19:00 JST的会计月报。本次仅将已验收候选开关置true，按analytics-only发布；不手动补发给会计。正式部署回执与回退锚记录于 /Users/jiajia/repos/HB-779/REPORT.md。
+
