@@ -1,5 +1,5 @@
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
-import { loadIncomeBrief, prependIncomeBrief } from './income-brief.js';
+import { loadIncomeBrief, prependIncomeBrief, PLUS_INCOME_SQL } from './income-brief.js';
 import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth } from './monthly-income.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
@@ -1648,7 +1648,9 @@ async function buildDailyBossBrief(env, now = new Date()) {
 export async function loadDailyIncome(env, now = new Date()) {
   return loadIncomeBrief({
     readBjtOrders: () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true),
-    progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1')
+    progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1'),
+    plus: createReadOnlyD1(env.PLUS_LIVE_PAYMENT_DB, 'PLUS_LIVE_PAYMENT_DB', [PLUS_INCOME_SQL]),
+    identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB')
   }, now);
 }
 
@@ -3288,10 +3290,11 @@ function createReadOnlyKv(kv, label = 'KV') {
   });
 }
 
-function createReadOnlyD1(db, label = 'D1') {
+function createReadOnlyD1(db, label = 'D1', allowedStatements = null) {
   if (!db) return null;
   return Object.freeze({
     prepare(sql) {
+      if (allowedStatements && !allowedStatements.includes(sql)) throw new Error(label + '_query_forbidden');
       assertReadOnlySql(sql, label);
       const statement = db.prepare(sql);
       return {
@@ -5794,7 +5797,9 @@ async function sendMonthlyIncomeIfDue(env, now, sample) {
     return await runMonthlyIncome({ now, owner: DAILY_BRIEF_RECIPIENT,
       load: () => loadMonthlyIncome({
         readBjtOrders: () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true),
-        progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1')
+        progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1'),
+        plus: createReadOnlyD1(env.PLUS_LIVE_PAYMENT_DB, 'PLUS_LIVE_PAYMENT_DB', [PLUS_INCOME_SQL]),
+        identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB')
       }, now),
       claim: async (key) => {
         await ensureDailyBriefSentTable(env);

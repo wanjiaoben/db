@@ -29,6 +29,7 @@ test('connected-source failure blocks export rather than silently omitting incom
 test('details are opt-in; ordinary daily data cannot leak email/IP',async()=>{
  const deps={readBjtOrders:async()=>[{key:'paypal_order_meta:1',value:{order_id:'1',email:'ordinary@example.com',ip:'192.0.2.1',plan:'course',status:'captured',amount:100,currency:'JPY',captured_at:range.start}}],progress:{prepare:()=>({all:async()=>({results:[]})})}};
  const daily=JSON.stringify(await loadIncomeOrders(deps));assert.ok(!daily.includes('ordinary@example.com'));assert.ok(!daily.includes('192.0.2.1'));
+ deps.plus={prepare:()=>({all:async()=>({results:[]})})};deps.identity={};
  const monthly=await loadMonthlyIncome(deps,new Date('2026-12-01T10:00:00Z'));assert.equal(monthly.rows[0].email,'ordinary@example.com');assert.equal(monthly.rows[0].location,'192.0.2.1');
 });
 test('xlsx is typed, formulas limited to total; hostile source text stays literal',()=>{

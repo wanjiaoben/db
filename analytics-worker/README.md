@@ -47,12 +47,14 @@ the refund record's `updated_at` when no dedicated refund timestamp exists.
 The mail shows channel totals, site totals, and a separate refund count.
 Missing sources are explicitly unavailable, never silently treated as zero.
 
-Plus currently shows `Plus 暂未接入`: the existing private payment Sheet receives
-authenticated writes but its Apps Script has no read API, and the analytics
-Worker has no existing permission to read that Sheet. No payment database
-binding, credentials, cron, or email service were added. Totals explicitly
-cover connected sources only. `income-brief.js` keeps the normalized read and
-range summarization separate for reuse by the authorized monthly report.
+HB-781 adds Plus via `PLUS_LIVE_PAYMENT_DB` (`plus-payment-live-v1`).
+The existing `createReadOnlyD1` wrapper additionally restricts this binding to
+exactly `PLUS_INCOME_SQL`, a SELECT over the seven approved payment tables.
+Only captured orders count, refunds are excluded and counted separately, and
+probe/sandbox orders are filtered. Existing identity data supplies PayPal login
+emails for the monthly workbook only. The daily normalized output has no
+identity fields. A source failure is visible in the daily brief and blocks the
+monthly export; no Google Sheet, new credentials, cron or email service is used.
 
 ## Alert Channel Self-Check
 
@@ -212,7 +214,7 @@ It does not store full IP addresses or personal form contents.
 ++ b/analytics-worker/README.md
 # HB-779 月收入 Excel
 
-`monthly-income.js` 复用 HB-778 的只读来源、测试单过滤、去重及退款规则。上月以 JST 自然月界定；Excel 每笔日元已付款订单一行，合计为公式，缺失字段标“未记录”，Plus 未接入明确显示。普通日报仍不带订单邮箱或 IP。
+`monthly-income.js` 复用 HB-778 的只读来源、测试单过滤、去重及退款规则。上月以 JST 自然月界定；Excel 每笔日元已付款订单一行，合计为公式，缺失字段标“未记录”，来源读取失败时停止月报。普通日报仍不带订单邮箱或 IP。
 
 现有 Resend 支持附件与 cc。月报接在 `sendDailyBossBrief` 内，不新增 cron。Wan 于2026-12-11验收已送达的2026-11测试附件并回复“过”，本次将 `MONTHLY_INCOME_ENABLED=true`。测试收件人仅 Wan，无 cc；正式固定收件人为会计，cc 原日报地址。每月1日19:00 JST随既有日报触发，不补发历史月报。
 
