@@ -30,7 +30,7 @@ export function monthlyXlsx(report){
   const content=[row(2,['CATALINA JAPAN 收入明细']),row(3,[`${year}年${Number(month)}月（日本时间）`]),
     row(5,[`${s.partial?'已接入来源合计':'合计'}：${s.total.count} 笔，${s.total.amount.toLocaleString('en-US')} 日元；${s.sites.filter(s=>!s.ok).map(s=>s.site+' '+s.reason).join('；')}`]),
     row(6,[`退款 ${s.refunds} 笔，单独统计、不计收入。非日元付款 ${s.excludedCurrency} 笔，未并入日元明细。`]),
-    row(8,['来源：BJT / KISO 付款记录、Progress 付款记录；缺失字段显示“未记录”。']),
+    row(8,['来源：BJT / KISO 付款记录、Progress、Plus 付款记录；缺失字段显示“未记录”。']),
     row(10,['付款日期（JST）','购买内容','金额（日元）','渠道','站点','登录邮箱','IP 或国家','说明'],10,28)];
   report.rows.forEach((r,i)=>content.push(row(i+11,[(Date.parse(r.paid_at)+9*3600000)/86400000+25569,r.product,r.amount,r.channel,r.site,r.email,r.location,r.note],11,36)));
   const last=11+report.rows.length;

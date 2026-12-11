@@ -31,6 +31,12 @@ binding = "PLUS_IDENTITY_DB"
 database_name = "plus-sandbox-identity-v1"
 database_id = "4e07efca-411c-4d4f-9bf8-7c79bb74ba55"
 
+# HB-781: only PLUS_INCOME_SQL is permitted through createReadOnlyD1.
+[[d1_databases]]
+binding = "PLUS_LIVE_PAYMENT_DB"
+database_name = "plus-payment-live-v1"
+database_id = "a1a946f2-32b2-45e8-9685-2d8ca2dfd40d"
+
 [[kv_namespaces]]
 binding = "BJT_KV"
 id = "fc382800625e42b7bbfe13830dd39e82"

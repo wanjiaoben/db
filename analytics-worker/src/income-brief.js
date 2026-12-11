@@ -62,8 +62,68 @@ function normalize(row, site, provider, includeDetails = false) {
   return normalized;
 }
 
+// Explicit projection: never fetch payment payloads, IP addresses, or provider credentials.
+export const PLUS_INCOME_SQL = `SELECT o.id AS order_id,o.actor,o.command_key,
+  json_extract(o.snapshot,'$.product_id') AS product_type,
+  json_extract(o.snapshot,'$.product_title') AS product_title,
+  json_extract(o.snapshot,'$.price.amount') AS amount,
+  json_extract(o.snapshot,'$.price.currency') AS currency,
+  c.at AS paid_seconds,r.occurred_at AS refund_seconds,
+  CASE WHEN o.command_key LIKE 'stripe:%' AND s.order_id IS NOT NULL THEN 'Stripe'
+    WHEN q.order_id IS NOT NULL THEN 'Square' WHEN p.order_id IS NOT NULL THEN 'PayPal' END AS channel,
+  s.environment AS stripe_environment,q.environment AS square_environment,
+  CASE WHEN o.command_key LIKE 'stripe:%' THEN s.buyer_email ELSE q.buyer_email END AS email,
+  l.ip_country,l.buyer_location
+  FROM pay_orders o JOIN pay_captures c ON c.order_id=o.id
+  LEFT JOIN pay_refunds r ON r.order_id=o.id
+  LEFT JOIN pay_stripe_orders s ON s.order_id=o.id
+  LEFT JOIN pay_square_orders q ON q.order_id=o.id
+  LEFT JOIN pay_paypal_orders p ON p.order_id=o.id
+  LEFT JOIN pay_order_location l ON l.order_id=o.id`;
+
+async function plusIncomeOrders(plus, identity, includeDetails) {
+  try {
+    if (!plus || !identity) throw Error('missing_plus_binding');
+    const select = async (db, sql, params = []) => {
+      const statement = db.prepare(sql);
+      const result = await (params.length ? statement.bind(...params) : statement).all();
+      if (result.success === false || !Array.isArray(result.results)) throw Error('income_query_failed');
+      return result.results;
+    };
+    const rows = await select(plus, PLUS_INCOME_SQL);
+    const actors = [...new Set(rows.map(row => row.actor))], accounts = new Map();
+    for (let i = 0; i < actors.length; i += 80) {
+      const group = actors.slice(i, i + 80);
+      for (const account of await select(identity, `SELECT p.actor,p.probe,a.email
+        FROM plus_subjects p LEFT JOIN plus_email_accounts a ON a.actor=p.actor
+        WHERE p.actor IN (${group.map(() => '?').join(',')})`, group)) accounts.set(account.actor, account);
+    }
+    const orders = [];
+    for (const row of rows) {
+      const account = accounts.get(row.actor);
+      if (Number(account?.probe) === 1 || testOrder(row, row.command_key) ||
+          testOrder({ email: account?.email }, row.actor)) continue;
+      if ((row.channel === 'Stripe' && row.stripe_environment !== 'live') ||
+          (row.channel === 'Square' && row.square_environment !== 'live')) continue;
+      const stamp = value => {
+        if (!Number.isSafeInteger(value) || value <= 0) throw Error('income_invalid_timestamp');
+        return new Date(value * 1000).toISOString();
+      };
+      orders.push(normalize({ ...row,
+        status: row.refund_seconds != null ? 'refunded' : 'paid',
+        captured_at: stamp(row.paid_seconds),
+        refunded_at: row.refund_seconds != null ? stamp(row.refund_seconds) : null,
+        email: row.email || account?.email || '',
+        product_type: row.product_title || row.product_type,
+        buyer_location_label: ({ japan: '日本', overseas: '海外' })[row.buyer_location] || ''
+      }, 'Plus', row.channel, includeDetails));
+    }
+    return { site: 'Plus', ok: true, orders };
+  } catch { return { site: 'Plus', ok: false, reason: '读取失败', orders: [] }; }
+}
+
 // Same normalized records can be used by the separately authorized monthly task.
-export async function loadIncomeOrders({ readBjtOrders, progress }, { includeDetails = false } = {}) {
+export async function loadIncomeOrders({ readBjtOrders, progress, plus, identity }, { includeDetails = false } = {}) {
   const bjt = async () => {
     try {
       const rows = dedupeBjt(await readBjtOrders());
@@ -80,7 +140,7 @@ export async function loadIncomeOrders({ readBjtOrders, progress }, { includeDet
       return { site: SITES[1], ok: true, orders: result.results.filter(row => !testOrder(row)).map(row => normalize(row, SITES[1], row.payment_provider || 'paypal', includeDetails)).filter(Boolean) };
     } catch { return { site: SITES[1], ok: false, reason: '读取失败', orders: [] }; }
   };
-  return [...await Promise.all([bjt(), progressOrders()]), { site: SITES[2], ok: false, reason: '暂未接入', orders: [] }];
+  return Promise.all([bjt(), progressOrders(), plusIncomeOrders(plus, identity, includeDetails)]);
 }
 
 export function summarizeIncome(sources, range) {

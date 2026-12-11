@@ -40,7 +40,7 @@ test('JST boundary, payment date, refund precedence, currencies, and channel/sit
   assert.doesNotMatch(JSON.stringify(sources)+JSON.stringify(report), /buyer@example|cctest@|paypal_order_meta/);
   const rendered=renderIncomeBrief(report);
   assert.match(rendered.text,/13,500 日元/);
-  assert.match(rendered.text,/Plus 暂未接入/);
+  assert.match(rendered.text,/Plus 读取失败/);
   assert.match(rendered.text,/已接入来源合计/);
 });
 

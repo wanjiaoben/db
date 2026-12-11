@@ -39,4 +39,4 @@ jobs:
 
       - name: Test income approval gate and daily privacy boundary
         working-directory: analytics-worker
-        run: node --test test/monthly-income.test.mjs test/income-brief.test.mjs test/member-brief.test.mjs
+        run: node --test test/monthly-income.test.mjs test/income-brief.test.mjs test/plus-income.test.mjs test/member-brief.test.mjs

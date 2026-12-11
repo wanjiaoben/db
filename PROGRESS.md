@@ -117,3 +117,6 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 
 基于已上线 HB-778，复用只读来源生成上月逐笔 Excel，固定会计收件人与 Wan cc。11月明细13笔54,950日元，Plus暂未接入；179项测试及独立验收通过。测试邮件01a262f9-532b-7c3e-9e2d-1b4816f96afb已仅发Wan并送达；Wan于2026-12-11回复“过”，批准开启每月1日19:00 JST的会计月报。本次仅将已验收候选开关置true，按analytics-only发布；不手动补发给会计。正式部署回执与回退锚记录于 /Users/jiajia/repos/HB-779/REPORT.md。
 
+
+# HB-781 — Plus 收入只读接入（2026-12-11）
+在 HB-779 基线上接入 Plus 三渠道付款、退款和现有登录邮箱映射。付款绑定仅允许固定 SELECT；日报无订单身份明细，月报保留授权字段。184项本地测试通过，含写入拒绝与真实 SQLite 对数。授权来源：交接箱 HB-781 v1、Wan「plus接」。仅发布 analytics-worker；支付程序/数据、db-private、其他绑定与 cron 不变。生产回执与回退锚见 HB-781 任务报告。
