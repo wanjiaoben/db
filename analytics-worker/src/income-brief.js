@@ -56,6 +56,7 @@ function normalize(row, site, provider, includeDetails = false) {
     normalized.details = {
       product: products ? `单品：${products}` : row.service ? `服务：${row.service}` : planLabel ? `套餐：${planLabel}` : row.product_type || row.product_kind || '',
       email: row.email || '',
+      paymentMethod: row.payment_method || '',
       location: row.ip || (country ? `${country === 'JP' ? '日本' : '海外'}（${country}）` : row.buyer_location_label || '')
     };
   }
@@ -71,7 +72,7 @@ export const PLUS_INCOME_SQL = `SELECT o.id AS order_id,o.actor,o.command_key,
   c.at AS paid_seconds,r.occurred_at AS refund_seconds,
   CASE WHEN o.command_key LIKE 'stripe:%' AND s.order_id IS NOT NULL THEN 'Stripe'
     WHEN q.order_id IS NOT NULL THEN 'Square' WHEN p.order_id IS NOT NULL THEN 'PayPal' END AS channel,
-  s.environment AS stripe_environment,q.environment AS square_environment,
+  s.environment AS stripe_environment,q.environment AS square_environment,s.payment_method,
   CASE WHEN o.command_key LIKE 'stripe:%' THEN s.buyer_email ELSE q.buyer_email END AS email,
   l.ip_country,l.buyer_location
   FROM pay_orders o JOIN pay_captures c ON c.order_id=o.id
