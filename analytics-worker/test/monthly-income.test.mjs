@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {previousIncomeMonth,monthlyIncomeReport,monthlyIncomeMessage,runMonthlyIncome,MONTHLY_INCOME_ENABLED,loadMonthlyIncome} from '../src/monthly-income.js';
 import {loadIncomeOrders} from '../src/income-brief.js';
+import {incomeBusiness,incomeProductName,incomePaymentPlatform} from '../src/monthly-income.js';
 import {sendMonthlyIncomeFailureAlert} from '../src/worker.js';
 const range=previousIncomeMonth(new Date('2026-12-01T10:00:00Z'));
 const order=(extra={})=>({site:'bjt（含 KISO）',channel:'PayPal',amount:1900,currency:'JPY',paid_at:'2026-11-05T12:00:00Z',refunded:false,details:{product:'课程',email:'buyer@example.test',location:'JP'},...extra});
@@ -32,13 +33,47 @@ test('details are opt-in; ordinary daily data cannot leak email/IP',async()=>{
  deps.plus={prepare:()=>({all:async()=>({results:[]})})};deps.identity={};
  const monthly=await loadMonthlyIncome(deps,new Date('2026-12-01T10:00:00Z'));assert.equal(monthly.rows[0].email,'ordinary@example.com');assert.equal(monthly.rows[0].location,'192.0.2.1');
 });
-test('xlsx is typed, formulas limited to total; hostile source text stays literal',()=>{
+test('xlsx is typed, summaries use formulas; hostile source text stays literal',()=>{
  const r=monthlyIncomeReport(sources([order({details:{product:'=HYPERLINK("https://evil.test")',email:'a&b@example.test',location:'<JP>'}})]),range);
  const m=monthlyIncomeMessage(r,'owner@example.test',{sample:true}),z=unzipStored(m.attachments[0].content),sheet=z['xl/worksheets/sheet1.xml'];
- assert.match(sheet,/<x:f>SUM\(C11:C11\)<\/x:f><x:v>1900/);assert.equal((sheet.match(/<x:f>/g)||[]).length,1);
+ assert.match(sheet,/<x:f>SUM\(C11:C11\)<\/x:f><x:v>1900/);
+ assert.match(sheet,/<x:f>SUMIFS\(\$C\$11:\$C\$11,\$E\$11:\$E\$11,A\d+\)<\/x:f><x:v>1900/);
+ assert.match(sheet,/<x:f>SUMIFS\(\$C\$11:\$C\$11,\$D\$11:\$D\$11,A\d+\)<\/x:f><x:v>1900/);
  assert.match(sheet,/t="inlineStr"[\s\S]*=HYPERLINK/);assert.match(sheet,/a&amp;b@example.test/);assert.match(sheet,/&lt;JP&gt;/);
- assert.match(sheet,/<x:autoFilter ref="A10:H11"/);assert.match(sheet,/<x:pane ySplit="10"/);
+ assert.match(sheet,/<x:autoFilter ref="A10:I11"/);assert.match(sheet,/<x:pane ySplit="10"/);
  assert.equal(Object.keys(z).length,8);
+});
+
+test('business classification uses only approved sites and preserves unknowns',()=>{
+ for(const site of ['bjt（含 KISO）','KISO','Progress','exams Plus','Training'])assert.equal(incomeBusiness(site),'学习');
+ for(const site of ['fishing','activity','rental','snorkel','golf','nice.okinawa'])assert.equal(incomeBusiness(site),'旅游');
+ assert.equal(incomeBusiness('japanusedcars'),'二手车');
+ for(const site of ['unknown','not-progress','代购候选站'])assert.equal(incomeBusiness(site),'未分类');
+});
+test('product aliases preserve snapshot names, unknown codes and other-site meanings',()=>{
+ assert.equal(incomeProductName('套餐：1个月（1m）','bjt（含 KISO）'),'BJT Pro 1个月');
+ assert.equal(incomeProductName('单品：test_10d','bjt（含 KISO）'),'刷题 10天（Study + MOGI）');
+ assert.equal(incomeProductName('服务：score_check_80','bjt（含 KISO）'),'BJT 测分 80题');
+ assert.equal(incomeProductName('套餐：unknown','bjt（含 KISO）'),'套餐：unknown');
+ assert.equal(incomeProductName('套餐：1m','Progress'),'套餐：1m');
+ assert.equal(incomeProductName('已购时的商品名','Plus'),'已购时的商品名');
+});
+test('Stripe method is only refined when known; groups reconcile filtered rows',()=>{
+ assert.equal(incomePaymentPlatform('Stripe','alipay'),'Stripe（支付宝）');
+ assert.equal(incomePaymentPlatform('Stripe','wechat_pay'),'Stripe（微信）');
+ assert.equal(incomePaymentPlatform('Stripe',''),'Stripe');
+ assert.equal(incomePaymentPlatform('PayPal','alipay'),'PayPal');
+ const r=monthlyIncomeReport(sources([
+   order({amount:100,channel:'Stripe',details:{paymentMethod:'alipay'}}),
+   order({amount:200,site:'fishing',channel:'Stripe',details:{paymentMethod:'wechat_pay'}}),
+   order({amount:300,site:'unknown',channel:'Stripe'}),
+   order({amount:999,refunded:true,refunded_at:range.start}),
+   order({amount:999,currency:'USD'})
+ ]),range);
+ assert.deepEqual(r.groups.businesses,[{name:'学习',count:1,amount:100},{name:'旅游',count:1,amount:200},{name:'未分类',count:1,amount:300}]);
+ assert.deepEqual(r.groups.platforms.map(g=>g.name),['Stripe（支付宝）','Stripe（微信）','Stripe']);
+ for(const groups of Object.values(r.groups)){assert.equal(groups.reduce((a,g)=>a+g.amount,0),600);assert.equal(groups.reduce((a,g)=>a+g.count,0),3);}
+ assert.equal(r.summary.total.amount,600);
 });
 test('empty month remains valid zero, not a circular total',()=>{
  const z=unzipStored(monthlyIncomeMessage(monthlyIncomeReport(sources([]),range),'owner@example.test',{sample:true}).attachments[0].content);

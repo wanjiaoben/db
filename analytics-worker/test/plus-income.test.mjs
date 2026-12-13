@@ -14,7 +14,7 @@ function fixture() {
     CREATE TABLE pay_captures(order_id TEXT PRIMARY KEY,at INTEGER);
     CREATE TABLE pay_refunds(order_id TEXT PRIMARY KEY,occurred_at INTEGER);
     CREATE TABLE pay_order_location(order_id TEXT PRIMARY KEY,ip_country TEXT,buyer_location TEXT);
-    CREATE TABLE pay_stripe_orders(order_id TEXT PRIMARY KEY,buyer_email TEXT,environment TEXT);
+    CREATE TABLE pay_stripe_orders(order_id TEXT PRIMARY KEY,buyer_email TEXT,environment TEXT,payment_method TEXT);
     CREATE TABLE pay_square_orders(order_id TEXT PRIMARY KEY,buyer_email TEXT,environment TEXT);
     CREATE TABLE pay_paypal_orders(order_id TEXT PRIMARY KEY);
     CREATE TABLE plus_subjects(actor TEXT PRIMARY KEY,probe INTEGER);
@@ -26,6 +26,7 @@ function fixture() {
     if(!extra.pending)db.prepare('INSERT INTO pay_captures VALUES(?,?)').run(id,extra.at??start);
     if(extra.refund!=null)db.prepare('INSERT INTO pay_refunds VALUES(?,?)').run(id,extra.refund);
     if(channel==='PayPal')db.prepare('INSERT INTO pay_paypal_orders VALUES(?)').run(id);
+    else if(channel==='Stripe')db.prepare('INSERT INTO pay_stripe_orders VALUES(?,?,?,?)').run(id,email,extra.env??'live',extra.method??null);
     else db.prepare(`INSERT INTO pay_${channel.toLowerCase()}_orders VALUES(?,?,?)`).run(id,email,extra.env??'live');
     if(!extra.missingIdentity){db.prepare('INSERT INTO plus_subjects VALUES(?,?)').run(actor,extra.probe??0);db.prepare('INSERT INTO plus_email_accounts VALUES(?,?)').run(actor,email);}
     if(!extra.missingCountry)db.prepare('INSERT INTO pay_order_location VALUES(?,?,?)').run(id,'JP','japan');
@@ -47,11 +48,12 @@ test('real SQL counts captures only, all channels, seconds/JST boundaries, refun
 });
 
 test('monthly details use provider email, local PayPal login email, and explicit missing fields',async()=>{
-  const f=fixture();f.add('paypal','PayPal');f.add('square','Square');f.add('stripe','Stripe');
+  const f=fixture();f.add('paypal','PayPal');f.add('square','Square');f.add('stripe','Stripe',{method:'alipay'});
   f.add('legacy','PayPal',{missingIdentity:true,missingCountry:true});
   const report=monthlyIncomeReport(await loadIncomeOrders(f.deps,{includeDetails:true}),range);
   assert.equal(report.rows.length,4);assert.equal(report.rows[0].email,'buyer@example.com');
   assert.equal(report.rows[0].product,'Plus 1个月');assert.equal(report.rows[0].location,'日本（JP）');
+  assert.equal(report.rows[2].platform,'Stripe（支付宝）');
   assert.equal(report.rows[3].email,'未记录');assert.equal(report.rows[3].location,'未记录');
   assert.match(report.rows[3].note,/登录邮箱未记录/);
 });
