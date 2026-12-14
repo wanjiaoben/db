@@ -13,7 +13,7 @@ function fixture() {
   db.exec(`CREATE TABLE pay_orders(id TEXT PRIMARY KEY,actor TEXT,command_key TEXT,snapshot TEXT);
     CREATE TABLE pay_captures(order_id TEXT PRIMARY KEY,at INTEGER);
     CREATE TABLE pay_refunds(order_id TEXT PRIMARY KEY,occurred_at INTEGER);
-    CREATE TABLE pay_order_location(order_id TEXT PRIMARY KEY,ip_country TEXT,buyer_location TEXT);
+    CREATE TABLE pay_order_location(order_id TEXT PRIMARY KEY,ip_country TEXT,buyer_location TEXT,basis TEXT,overseas_region TEXT);
     CREATE TABLE pay_stripe_orders(order_id TEXT PRIMARY KEY,buyer_email TEXT,environment TEXT,payment_method TEXT);
     CREATE TABLE pay_square_orders(order_id TEXT PRIMARY KEY,buyer_email TEXT,environment TEXT);
     CREATE TABLE pay_paypal_orders(order_id TEXT PRIMARY KEY);
@@ -29,7 +29,7 @@ function fixture() {
     else if(channel==='Stripe')db.prepare('INSERT INTO pay_stripe_orders VALUES(?,?,?,?)').run(id,email,extra.env??'live',extra.method??null);
     else db.prepare(`INSERT INTO pay_${channel.toLowerCase()}_orders VALUES(?,?,?)`).run(id,email,extra.env??'live');
     if(!extra.missingIdentity){db.prepare('INSERT INTO plus_subjects VALUES(?,?)').run(actor,extra.probe??0);db.prepare('INSERT INTO plus_email_accounts VALUES(?,?)').run(actor,email);}
-    if(!extra.missingCountry)db.prepare('INSERT INTO pay_order_location VALUES(?,?,?)').run(id,'JP','japan');
+    if(!extra.missingCountry)db.prepare('INSERT INTO pay_order_location VALUES(?,?,?,?,?)').run(id,extra.ipCountry??'JP',extra.buyerLocation??'japan',extra.basis??'ip',extra.overseasRegion??null);
   }
   return {db,raw,add,deps:{readBjtOrders:async()=>[],progress:{prepare:()=>({all:async()=>({results:[]})})},plus:createReadOnlyD1(raw,'PLUS_LIVE_PAYMENT_DB',[PLUS_INCOME_SQL]),identity:createReadOnlyD1(raw,'PLUS_IDENTITY_DB')}};
 }
@@ -85,4 +85,11 @@ test('daily production wiring uses the scoped binding and keeps normalized ident
   const config=fs.readFileSync(new URL('../wrangler.toml',import.meta.url),'utf8');
   assert.equal((config.match(/binding = "PLUS_LIVE_PAYMENT_DB"/g)||[]).length,1);
   assert.match(config,/database_name = "plus-payment-live-v1"\ndatabase_id = "a1a946f2-32b2-45e8-9685-2d8ca2dfd40d"/);
+});
+
+test('monthly location evidence preserves disagreement and order identity; daily stays private',async()=>{
+ const f=fixture();f.add('disagreement','PayPal',{ipCountry:'JP',buyerLocation:'overseas',basis:'ip',overseasRegion:'TW'});
+ const r=monthlyIncomeReport(await loadIncomeOrders(f.deps,{includeDetails:true}),range).rows[0];
+ assert.equal(r.orderId,'disagreement');assert.equal(r.currency,'JPY');assert.equal(r.location,'日本（JP）');assert.equal(r.ipCountry,'JP');assert.equal(r.buyerLocation,'overseas');assert.equal(r.overseasRegion,'TW');assert.equal(r.locationBasis,'ip');
+ assert.doesNotMatch(JSON.stringify(await loadIncomeOrders(f.deps)),/disagreement|TW|overseas|details/);
 });

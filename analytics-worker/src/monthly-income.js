@@ -3,8 +3,10 @@ import {monthlyXlsx} from './monthly-xlsx.js';
 
 // Wan approved the delivered November test attachment in chat on 2026-12-11 (HB-779).
 export const MONTHLY_INCOME_ENABLED = true;
-export const ACCOUNTANT_RECIPIENT = 'kreuzweiaya@gmail.com';
-export const MONTHLY_BODY = '附件是上月各付款渠道的收入明细，请查收。';
+// Muse-1213-42: Wan stopped accountant delivery on 2026-12-13.
+export const MONTHLY_MISSING_SOURCES = '没查成（不代表零收入）：Amazon KDP、知识星球、银行转账/微信支付宝线下无明细接入；Stripe连接器未连接（站内Stripe订单已含在系统月报口径内）。';
+export const MONTHLY_BODY = '附件是上月已接入各平台、各产品收入及所在地依据明细，仅发给你本人。\n\n'+MONTHLY_MISSING_SOURCES;
+export const monthlyIncomeDelivery = owner => ({to:[owner]});
 
 export function incomeBusiness(site) {
   const key=String(site||'').trim().toLowerCase();
@@ -63,7 +65,8 @@ export function monthlyIncomeReport(sources, range) {
       if(!d.product)missing.push('购买内容未记录');
       if(!d.email)missing.push('登录邮箱未记录');
       if(!d.location)missing.push('IP或国家未记录');
-      return {paid_at:r.paid_at,product:incomeProductName(d.product,r.site),amount:r.amount,channel:r.channel,platform:incomePaymentPlatform(r.channel,d.paymentMethod),business:incomeBusiness(r.site),site:r.site,email:String(d.email||'未记录'),location:String(d.location||'未记录'),note:missing.join('；')};
+      return {paid_at:r.paid_at,product:incomeProductName(d.product,r.site),amount:r.amount,currency:r.currency,channel:r.channel,platform:incomePaymentPlatform(r.channel,d.paymentMethod),business:incomeBusiness(r.site),site:r.site,email:String(d.email||'未记录'),location:String(d.location||'未记录'),note:missing.join('；'),
+        orderId:String(d.orderId||'未记录'),locationBasis:String(d.locationBasis||'未记录'),ipCountry:String(d.ipCountry||'未记录'),buyerLocation:String(d.buyerLocation||'未记录'),overseasRegion:String(d.overseasRegion||'未记录')};
     });
   return {range,summary,rows,groups:monthlyIncomeGroups(rows)};
 }
@@ -77,8 +80,7 @@ export function monthlyIncomeMessage(report,owner,{sample=false}={}) {
   const bytes=monthlyXlsx(report);
   let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);
   return {
-    to:sample?[owner]:[ACCOUNTANT_RECIPIENT],
-    ...(sample?{}:{cc:[owner]}),
+    ...monthlyIncomeDelivery(owner),
     subject:`${sample?'[TEST] ':''}CATALINA JAPAN 收入明细 ${year}年${Number(month)}月`,
     text:MONTHLY_BODY,
     attachments:[{filename:`CATALINA-JAPAN-income-${report.range.month}.xlsx`,content:btoa(binary)}]
