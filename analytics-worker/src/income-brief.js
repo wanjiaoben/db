@@ -53,11 +53,18 @@ function normalize(row, site, provider, includeDetails = false) {
     const products = Array.isArray(row.products) ? row.products.map(p => typeof p === 'string' ? p : p?.name || p?.title || p?.product_type || p?.sku || '').filter(Boolean).join('、') : '';
     const planLabel = { '10d': '10天（10d）', '1m': '1个月（1m）', '3m': '3个月（3m）' }[row.plan] || row.plan;
     const country = String(row.ip_country || row.paypal_payer_country || '').toUpperCase();
+    const basis = row.buyer_location_basis || row.basis || '';
+    const declared = row.buyer_location_label || ({japan:'日本',overseas:'海外'})[row.buyer_location] || '';
     normalized.details = {
       product: products ? `单品：${products}` : row.service ? `服务：${row.service}` : planLabel ? `套餐：${planLabel}` : row.product_type || row.product_kind || '',
       email: row.email || '',
       paymentMethod: row.payment_method || '',
-      location: row.ip || (country ? `${country === 'JP' ? '日本' : '海外'}（${country}）` : row.buyer_location_label || '')
+      location: basis === 'self_declared' && declared ? declared : row.ip || (country ? `${country === 'JP' ? '日本' : '海外'}（${country}）` : declared),
+      orderId: row.order_id || '',
+      locationBasis: basis || (row.ip ? '记录的 IP 地址（未推断所在地）' : row.ip_country ? 'IP国家' : row.paypal_payer_country ? 'PayPal付款人国家（非IP）' : declared ? '自申告' : ''),
+      ipCountry: row.ip_country || '',
+      buyerLocation: row.buyer_location || '',
+      overseasRegion: row.overseas_region || ''
     };
   }
   return normalized;
@@ -74,7 +81,7 @@ export const PLUS_INCOME_SQL = `SELECT o.id AS order_id,o.actor,o.command_key,
     WHEN q.order_id IS NOT NULL THEN 'Square' WHEN p.order_id IS NOT NULL THEN 'PayPal' END AS channel,
   s.environment AS stripe_environment,q.environment AS square_environment,s.payment_method,
   CASE WHEN o.command_key LIKE 'stripe:%' THEN s.buyer_email ELSE q.buyer_email END AS email,
-  l.ip_country,l.buyer_location
+  l.ip_country,l.buyer_location,l.basis,l.overseas_region
   FROM pay_orders o JOIN pay_captures c ON c.order_id=o.id
   LEFT JOIN pay_refunds r ON r.order_id=o.id
   LEFT JOIN pay_stripe_orders s ON s.order_id=o.id

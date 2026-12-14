@@ -30,9 +30,10 @@ export function monthlyXlsx(report){
   const content=[row(2,['CATALINA JAPAN 收入明细']),row(3,[`${year}年${Number(month)}月（日本时间）`]),
     row(5,[`${s.partial?'已接入来源合计':'合计'}：${s.total.count} 笔，${s.total.amount.toLocaleString('en-US')} 日元；${s.sites.filter(s=>!s.ok).map(s=>s.site+' '+s.reason).join('；')}`]),
     row(6,[`退款 ${s.refunds} 笔，单独统计、不计收入。非日元付款 ${s.excludedCurrency} 笔，未并入日元明细。`]),
-    row(8,['来源：BJT / KISO 付款记录、Progress、Plus 付款记录；缺失字段显示“未记录”。']),
-    row(10,['付款日期（JST）','购买内容','金额（日元）','付款平台','业务','站点','登录邮箱','IP 或国家','说明'],10,28)];
-  report.rows.forEach((r,i)=>content.push(row(i+11,[(Date.parse(r.paid_at)+9*3600000)/86400000+25569,r.product,r.amount,r.platform,r.business,r.site,r.email,r.location,r.note],11,36)));
+    row(7,['没查成：Amazon KDP、知识星球、银行转账/微信支付宝线下；Stripe连接器未连接（站内Stripe已含）。']),
+    row(8,['来源：BJT / KISO、Progress、Plus付款记录；缺失字段写“未记录”。IP国家与自申告分别保留，不互相覆盖。']),
+    row(10,['付款日期（JST）','购买内容','金额（日元）','付款平台','业务','站点','客人邮箱','系统所在地 / IP','说明','币种','判定依据','IP国家','自申告','海外地区','order_id'],10,28)];
+  report.rows.forEach((r,i)=>content.push(row(i+11,[(Date.parse(r.paid_at)+9*3600000)/86400000+25569,r.product,r.amount,r.platform,r.business,r.site,r.email,r.location,r.note,r.currency,r.locationBasis,r.ipCountry,r.buyerLocation,r.overseasRegion,r.orderId],11,48)));
   const last=11+report.rows.length;
   let line=last+1;
   for(const [title,groups,column] of [['按业务合计',report.groups.businesses,'E'],['按付款平台合计',report.groups.platforms,'D']]){
@@ -47,7 +48,7 @@ export function monthlyXlsx(report){
   const formula=report.rows.length?`SUM(C11:C${last-1})`:'0';
   content.push(`<x:row r="${line}" ht="26" customHeight="1">${cell('A'+line,s.partial?'总计（已接入来源）':'总计',cellStyles.A12)}${cell('C'+line,s.total.amount,cellStyles.C12,formula)}</x:row>`);
   const entries={...xlsxTemplate};
-  entries['xl/worksheets/sheet1.xml']=entries['xl/worksheets/sheet1.xml'].replace(/<x:sheetData>[\s\S]*?<\/x:sheetData>/,`<x:sheetData>${content.join('')}</x:sheetData>${report.rows.length?`<x:autoFilter ref="A10:I${last-1}"/>`:''}`);
+  entries['xl/worksheets/sheet1.xml']=entries['xl/worksheets/sheet1.xml'].replace(/<x:sheetData>[\s\S]*?<\/x:sheetData>/,`<x:sheetData>${content.join('')}</x:sheetData>${report.rows.length?`<x:autoFilter ref="A10:O${last-1}"/>`:''}`);
   const bytes=zipXlsx(entries);
   if(bytes.length>20*1024*1024)throw Error('monthly_income_attachment_too_large');
   return bytes;

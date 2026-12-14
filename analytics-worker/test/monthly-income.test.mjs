@@ -40,7 +40,7 @@ test('xlsx is typed, summaries use formulas; hostile source text stays literal',
  assert.match(sheet,/<x:f>SUMIFS\(\$C\$11:\$C\$11,\$E\$11:\$E\$11,A\d+\)<\/x:f><x:v>1900/);
  assert.match(sheet,/<x:f>SUMIFS\(\$C\$11:\$C\$11,\$D\$11:\$D\$11,A\d+\)<\/x:f><x:v>1900/);
  assert.match(sheet,/t="inlineStr"[\s\S]*=HYPERLINK/);assert.match(sheet,/a&amp;b@example.test/);assert.match(sheet,/&lt;JP&gt;/);
- assert.match(sheet,/<x:autoFilter ref="A10:I11"/);assert.match(sheet,/<x:pane ySplit="10"/);
+ assert.match(sheet,/<x:autoFilter ref="A10:O11"/);assert.match(sheet,/<x:pane ySplit="10"/);
  assert.equal(Object.keys(z).length,8);
 });
 
@@ -79,9 +79,9 @@ test('empty month remains valid zero, not a circular total',()=>{
  const z=unzipStored(monthlyIncomeMessage(monthlyIncomeReport(sources([]),range),'owner@example.test',{sample:true}).attachments[0].content);
  assert.match(z['xl/worksheets/sheet1.xml'],/<x:f>0<\/x:f><x:v>0/);
 });
-test('test sends only owner; approved message uses accountant and owner cc',()=>{
+test('sample and scheduled messages send only owner, never accountant or cc',()=>{
  const sample=monthlyIncomeMessage(fixture(),'owner@example.test',{sample:true});assert.deepEqual(sample.to,['owner@example.test']);assert.equal(sample.cc,undefined);assert.match(sample.subject,/^\[TEST\] CATALINA JAPAN 收入明细 2026年11月$/);
- const live=monthlyIncomeMessage(fixture(),'owner@example.test');assert.deepEqual(live.to,['kreuzweiaya@gmail.com']);assert.deepEqual(live.cc,['owner@example.test']);
+ const live=monthlyIncomeMessage(fixture(),'owner@example.test');assert.deepEqual(live.to,['owner@example.test']);assert.equal(live.cc,undefined);assert.equal(live.bcc,undefined);assert.match(live.text,/没查成/);
 });
 test('approved release is enabled; explicitly disabled gate performs no reads, writes or sends',async()=>{
  assert.equal(MONTHLY_INCOME_ENABLED,true);
@@ -107,4 +107,9 @@ test('monthly failure notification goes only to owner, has JST month and no cust
   assert.deepEqual(body.to,['aboutokinawa@gmail.com']);assert.equal(body.cc,undefined);assert.equal(body.attachments,undefined);
   assert.match(body.subject,/2026-11$/);assert.equal(headers['Idempotency-Key'],'monthly-income-failure:2026-11');assert.match(body.text,/不要直接重发/);
  }finally{globalThis.fetch=original;}
+});
+
+test('BJT self-declared location basis is retained alongside disagreeing IP country',async()=>{
+ const deps={readBjtOrders:async()=>[{key:'paypal_order_meta:real',value:{order_id:'real',status:'captured',amount:100,currency:'JPY',captured_at:range.start,buyer_location:'overseas',buyer_location_label:'海外',buyer_location_basis:'self_declared',ip_country:'JP',overseas_region:'China'}}],progress:{prepare:()=>({all:async()=>({results:[]})})},plus:{prepare:()=>({all:async()=>({results:[]})})},identity:{}};
+ const r=monthlyIncomeReport(await loadIncomeOrders(deps,{includeDetails:true}),range).rows[0];assert.equal(r.location,'海外');assert.equal(r.locationBasis,'self_declared');assert.equal(r.ipCountry,'JP');assert.equal(r.buyerLocation,'overseas');assert.equal(r.overseasRegion,'China');
 });

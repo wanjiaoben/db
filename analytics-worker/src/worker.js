@@ -1,6 +1,6 @@
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadIncomeBrief, prependIncomeBrief, PLUS_INCOME_SQL } from './income-brief.js';
-import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth } from './monthly-income.js';
+import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth, monthlyIncomeDelivery } from './monthly-income.js';
 import { loadVisitorBrief } from './visitor-brief.js';
 import { loadYesterdayBrief, renderYesterdayBrief, dailyBriefReason } from './yesterday-brief.js';
 import expiriesConfig from '../expiries.json' with { type: 'json' };
@@ -240,7 +240,7 @@ export default {
       try {
         const report = await buildDailyBossBrief(env, new Date());
         if (request.method === 'GET' || url.searchParams.get('dry_run') === '1') {
-          return json({ ok: true, sent: false, ...report }, request);
+          return json({ ok: true, sent: false, ...report, monthly: {sent:false,...monthlyIncomeDelivery(DAILY_BRIEF_RECIPIENT)} }, request);
         }
         const sample = url.searchParams.get('sample') === '1';
         const result = await sendDailyBossBrief(env, new Date(), { report, sample, reason: 'manual' });
