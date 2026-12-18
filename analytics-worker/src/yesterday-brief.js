@@ -1,4 +1,5 @@
 // HB-503: approved compact daily brief; the sender retains its existing schedule and recipient.
+import { learningOrderLine, examsFirstTouchLine } from './learning-counts.js';
 import { acquisitionChannel, growthWindows } from './growth-brief.js';
 const DAY = 86400000;
 const safe = v => String(v ?? '').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '***').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '***').replace(/[\x00-\x1f]/g, ' ');
@@ -82,8 +83,8 @@ export function renderYesterdayBrief(report) {
   const sites=report.sites.filter(s=>s.count>0).sort((a,b)=>b.count-a.count||a.site.localeCompare(b.site));
   const actions=sites.flatMap(s=>s.rows.flatMap(r=>Object.entries(r.actions).map(([action,count])=>({site:s.site,source:r.source,page:r.page,query:r.query,action,count}))));
   const contacts=actions.reduce((n,a)=>n+a.count,0);
-  // This source records contact clicks, not successful orders or registrations.
-  const headline=`昨天（${report.date.slice(5)}）${total(sites)} 人来访｜联系点击：${contacts} 人次｜下单：暂无数据`;
+  // Orders come from separate read-only sources, never from contact clicks.
+  const headline=`昨天（${report.date.slice(5)}）${total(sites)} 人来访｜联系点击：${contacts} 人次｜${learningOrderLine(report.learningCounts)}`;
   const actionLines=actions.map(a=>`${a.site}：${a.count} 人${a.source}${a.query?`（同页常见词：${a.query}）`:''} → ${a.page} → ${a.action}`);
   const blocks=sites.map(s=>({heading:`${s.site} ${s.count} 人`,lines:sourceLines(s),compact:false}));
   // Delayed Search Console rows must never be labelled as yesterday's new terms.
@@ -106,6 +107,7 @@ export function renderYesterdayBrief(report) {
   }
   const daily=makeLines();
   if(daily.length>20)throw new Error('Daily brief exceeds 20 lines; review before sending');
+  daily.splice(1,0,examsFirstTouchLine(report.learningCounts)); // One new line; original layout is unchanged.
   const weekly=report.weekSites.length?['这 7 天小结',...report.weekSites.map(s=>`${s.site}：${s.count} 人；最多来自 ${s.source}；${s.query?'同页常见词「'+s.query+'」':'词还没出来'}；${s.contacts} 人点了联系入口。`)]:[];
   const lines=[...daily,...weekly];
   const text=lines.map(l=>safe(l)).join('\n');
