@@ -13,7 +13,7 @@ export function incomeDayRange(now = new Date()) {
   return { date, start: new Date(date + 'T00:00:00+09:00').toISOString(), end: now.toISOString() };
 }
 
-function testOrder(row, key = '') {
+export function testOrder(row, key = '') {
   const email = lower(row.email);
   return Boolean(row.probe_id) || /^(cctest|cc-test|regtest|probe|synthetic)([+._-]|@)/.test(email) ||
     /\.(invalid|test)$/.test(email) ||
@@ -21,7 +21,7 @@ function testOrder(row, key = '') {
       .some(value => /(^|[:+._/\s-])(cctest|cc-test|regtest|internal|demo|probe|synthetic|sandbox)($|[:+._/\s-])/.test(lower(value)));
 }
 
-function dedupeBjt(pairs) {
+export function dedupeBjt(pairs) {
   const orders = new Map();
   for (const { key, value: row } of pairs) {
     if (testOrder(row, key)) continue;

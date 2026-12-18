@@ -25,7 +25,7 @@ test('weekly block only Monday; missing keyword data preserves visitor source',(
 });
 test('zero visitors stays one sentence; unavailable data never becomes zero',()=>{
  const r=composeYesterdayBrief({events:[],gsc:[query],priorAdviceKnown:true},now);
- assert.equal(renderYesterdayBrief(r).text,'昨天（12-01）0 人来访｜联系点击：0 人次｜下单：暂无数据');
+ assert.equal(renderYesterdayBrief(r).text,'昨天（12-01）0 人来访｜联系点击：0 人次｜下单没读到，付成没读到（旧站没读到；Plus 没读到）\nexams 首触：免费试做 没读到，小卖部 没读到，登录页 没读到（和 bjt 有重复）');
  assert.throws(()=>composeYesterdayBrief({eventsAvailable:false},now),/unavailable/);
 });
 test('HTML escapes untrusted query text and excludes personal fields',()=>{
@@ -37,7 +37,7 @@ test('compact layout keeps all sites and outcomes, ranks direct pages and respec
  sites[0]={site:'largest',count:17,rows:[{source:'Google',page:'首页',query:'keyword',count:2,actions:{'点了邮箱':1}},...['甲','乙','丙','丁','戊'].map((page,i)=>({source:'直接打开',page,count:i+1,actions:{}}))]};
  const r={date:'2026-12-01',sites,fresh:[],advice:{site:'largest',path:'/',query:'keyword',impressions:30},gscThrough:'2026-11-29',weekSites:[]};
  const out=renderYesterdayBrief(r);
- assert.ok(out.dailyLineCount<=20);assert.equal(out.text.split('\n').length,out.dailyLineCount);
+ assert.ok(out.dailyLineCount<=21);assert.equal(out.text.split('\n').length,out.dailyLineCount);
  assert.match(out.text,/24 人来访/);assert.match(out.text,/联系点击：1 人次/);
  assert.match(out.text,/largest：1 人Google.*点了邮箱/);
  assert.match(out.text,/直接打开 15 人：戊 5、丁 4、丙 3、其他 3/);

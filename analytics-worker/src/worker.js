@@ -1,3 +1,4 @@
+import { loadLearningCounts, PLUS_ORDER_COUNTS_SQL } from './learning-counts.js';
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadIncomeBrief, prependIncomeBrief, PLUS_INCOME_SQL } from './income-brief.js';
 import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth, monthlyIncomeDelivery } from './monthly-income.js';
@@ -1641,13 +1642,21 @@ async function buildDailyBossBrief(env, now = new Date()) {
     identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
     bjt: createReadOnlyKv(env.BJT_KV, 'BJT_KV')
   }, now);
-  report.income = await loadDailyIncome(env, now);
+  let bjtOrders;
+  const readBjtOrders = () => bjtOrders ||= listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true);
+  report.income = await loadDailyIncome(env, now, readBjtOrders);
+  report.learningCounts = await loadLearningCounts({
+    readBjtOrders,
+    plus: createReadOnlyD1(env.PLUS_LIVE_PAYMENT_DB, 'PLUS_LIVE_PAYMENT_DB', [PLUS_ORDER_COUNTS_SQL]),
+    identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
+    insights: createReadOnlyD1(env.PLUS_INSIGHTS_DB, 'PLUS_INSIGHTS_DB')
+  }, now);
   return report;
 }
 
-export async function loadDailyIncome(env, now = new Date()) {
+export async function loadDailyIncome(env, now = new Date(), readBjtOrders = () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true)) {
   return loadIncomeBrief({
-    readBjtOrders: () => listAuditKvJson(createReadOnlyKv(env.BJT_KV, 'BJT_KV'), BJT_ORDER_META_PREFIX, true),
+    readBjtOrders,
     progress: createReadOnlyD1(env.PROGRESS_D1, 'PROGRESS_D1'),
     plus: createReadOnlyD1(env.PLUS_LIVE_PAYMENT_DB, 'PLUS_LIVE_PAYMENT_DB', [PLUS_INCOME_SQL]),
     identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB')
