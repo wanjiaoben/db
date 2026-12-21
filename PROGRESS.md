@@ -129,3 +129,5 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 HB-920 (2026-12-18): Daily visitor headline now uses yesterday JST BJT/Plus order creation and capture counts through existing read-only bindings; exams trial/shop/login first touches stay separate from visitor total. Per-source failures say 没读到. Recipient, cron, income/member sections, payment and entitlement code unchanged. No sample mail sent.
 
 HB-955 (2026-12-21): Append private-sheet SNS daily body to the existing owner email. Eight-second fail-safe preserves delivery; no new credentials, recipients or schedules. 200 analytics tests and release gates pass. Production/sample pending; see docs/HB-955-sns-brief.md.
+
+HB-955 follow-up (2026-12-21): First production dry-run exercised the SNS fallback; the single owner sample was delivered. Add fixed reason codes only to the existing protected report to locate the read failure; no mail content, recipient, timeout or access changes. 201 tests pass.

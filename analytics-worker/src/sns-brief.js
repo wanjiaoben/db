@@ -20,9 +20,11 @@ export async function loadSnsBrief(getToken, now = new Date(), { fetchImpl = fet
   const date = dateKey(now);
   const controller = new AbortController();
   let timer;
+  let failure = 'sns_auth_failed';
   try {
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => {
+        failure = 'sns_timeout';
         controller.abort();
         reject(new Error('sns_timeout'));
       }, timeoutMs);
@@ -30,12 +32,22 @@ export async function loadSnsBrief(getToken, now = new Date(), { fetchImpl = fet
     return await Promise.race([deadline, (async () => {
       const token = await getToken(SHEETS_SCOPE, controller.signal);
       controller.signal.throwIfAborted();
+      failure = 'sns_network_failed';
       const range = encodeURIComponent("'SNS日报'!A2:B");
       const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`;
       const response = await fetchImpl(url, {
         headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
       });
-      if (!response.ok) throw new Error('sns_read_failed');
+      if (!response.ok) {
+        failure = `sns_http_${response.status}`;
+        const error = await response.json().catch(() => null);
+        // Only a provider's fixed reason code reaches the protected report;
+        // never include its message, credentials, or response body.
+        const reason = error?.error?.details?.find(detail => detail?.['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
+        if (/^[A-Z_]{1,60}$/.test(reason || '')) failure += `:${reason}`;
+        throw new Error('sns_read_failed');
+      }
+      failure = 'sns_invalid_response';
       const data = await response.json();
       if (!data || (data.values !== undefined && !Array.isArray(data.values))) throw new Error('sns_invalid_rows');
       const rows = (data.values || []).filter(row => Array.isArray(row) && rowDate(row[0]) === date);
@@ -48,7 +60,7 @@ export async function loadSnsBrief(getToken, now = new Date(), { fetchImpl = fet
     })()]);
   } catch {
     // Do not expose Google errors, tokens or sheet content in logs/fallbacks.
-    return { date, status: 'unavailable', text: UNAVAILABLE };
+    return { date, status: 'unavailable', text: UNAVAILABLE, error: failure };
   } finally {
     clearTimeout(timer);
   }
