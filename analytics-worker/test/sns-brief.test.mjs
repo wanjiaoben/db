@@ -58,10 +58,19 @@ test('OAuth failure, Sheets denial, malformed response and duplicate date use sa
     [token, response([['2026-12-21', '甲'], ['2026-12-21', '乙']])]
   ];
   for (const [getToken, fetchImpl] of cases) {
-    assert.deepEqual(await loadSnsBrief(getToken, now, { fetchImpl }), {
+    const result = await loadSnsBrief(getToken, now, { fetchImpl });
+    assert.deepEqual({ date: result.date, status: result.status, text: result.text }, {
       date: '2026-12-21', status: 'unavailable', text: '今天没读到 SNS 表'
     });
   }
+});
+
+test('protected read diagnostics expose only a fixed Google reason code, never its message', async () => {
+  const result = await loadSnsBrief(token, now, { fetchImpl: async () => Response.json({
+    error: { message: 'private value', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'SERVICE_DISABLED' }] }
+  }, { status: 403 }) });
+  assert.equal(result.error, 'sns_http_403:SERVICE_DISABLED');
+  assert.ok(!JSON.stringify(result).includes('private value'));
 });
 
 test('deadline bounds both hung authentication and hung reads, aborting the request', async () => {
