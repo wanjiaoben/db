@@ -127,3 +127,5 @@ HB-548 (2026-12-03): Update only activity homepage monitor expected text to 从�
 - Muse-1213-42（2026-12-14）：按 Wan 新指示将系统月报改为仅本人收件；补所在地依据、IP国家、自申告、海外地区、币种和订单号，保留既有汇总及每月1日19:00 JST时点。付款数据只读；独立10:05月总结不改。发布/送达回执由本任务结果报告记录。
 
 HB-920 (2026-12-18): Daily visitor headline now uses yesterday JST BJT/Plus order creation and capture counts through existing read-only bindings; exams trial/shop/login first touches stay separate from visitor total. Per-source failures say 没读到. Recipient, cron, income/member sections, payment and entitlement code unchanged. No sample mail sent.
+
+HB-955 (2026-12-21): Append private-sheet SNS daily body to the existing owner email. Eight-second fail-safe preserves delivery; no new credentials, recipients or schedules. 200 analytics tests and release gates pass. Production/sample pending; see docs/HB-955-sns-brief.md.
