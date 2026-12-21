@@ -1,4 +1,5 @@
 import { loadLearningCounts, PLUS_ORDER_COUNTS_SQL } from './learning-counts.js';
+import { loadSnsBrief, appendSnsBrief } from './sns-brief.js';
 import {loadMemberBrief,appendMemberBrief} from './member-brief.js';
 import { loadIncomeBrief, prependIncomeBrief, PLUS_INCOME_SQL } from './income-brief.js';
 import { loadMonthlyIncome, runMonthlyIncome, previousIncomeMonth, monthlyIncomeDelivery } from './monthly-income.js';
@@ -1651,6 +1652,7 @@ async function buildDailyBossBrief(env, now = new Date()) {
     identity: createReadOnlyD1(env.PLUS_IDENTITY_DB, 'PLUS_IDENTITY_DB'),
     insights: createReadOnlyD1(env.PLUS_INSIGHTS_DB, 'PLUS_INSIGHTS_DB')
   }, now);
+  report.sns = await loadSnsBrief((scope, signal) => googleAccessToken(env, scope, signal), now);
   return report;
 }
 
@@ -1675,7 +1677,7 @@ function dailyBriefJstTime(value) {
 }
 
 export function renderDailyBossBrief(report) {
-  return prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income).text;
+  return appendSnsBrief(prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income), report.sns).text;
 }
 
 async function searchConsoleSummary(db, filters) {
@@ -2042,19 +2044,20 @@ function isJstMonday(date) {
   return weekday === 'Mon';
 }
 
-async function googleAccessToken(env) {
+async function googleAccessToken(env, scope = 'https://www.googleapis.com/auth/webmasters.readonly', signal) {
   const credentials = searchConsoleCredentials(env);
   if (!credentials) throw new Error('missing_search_console_config');
   const now = Math.floor(Date.now() / 1000);
   const assertion = await signJwt(credentials.clientEmail, credentials.privateKey, {
     iss: credentials.clientEmail,
-    scope: 'https://www.googleapis.com/auth/webmasters.readonly',
+    scope,
     aud: 'https://oauth2.googleapis.com/token',
     iat: now,
     exp: now + 3600
   });
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -5843,7 +5846,7 @@ async function sendDailyBossBrief(env, now = new Date(), options = {}) {
   const config = getAlertConfig({ ...env, ALERT_RECIPIENTS: DAILY_BRIEF_RECIPIENT });
   const subject = buildDailyBriefSubject(report, sample);
   try {
-    const body = prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income);
+    const body = appendSnsBrief(prependIncomeBrief(appendMemberBrief(renderYesterdayBrief(report), report.members), report.income), report.sns);
     const result = await sendAlertEmail(config, subject, body.text, body.html);
     if (!sample) await markDailyBriefSent(env, sentKey, subject, now);
     return { sent: true, skipped: false, key: sample ? '' : sentKey, to: config.to, subject, result, report, monthly: await sendMonthlyIncomeIfDue(env,now,sample) };
