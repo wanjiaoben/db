@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const DATABASE = process.env.NICE_ANALYTICS_D1_DATABASE || 'nice_analytics';
 const BUCKET = process.env.NICE_ANALYTICS_BACKUP_BUCKET || 'progress-backup';
@@ -18,6 +19,9 @@ const PREFIX = stripSlashes(process.env.NICE_ANALYTICS_BACKUP_PREFIX || 'd1/nice
 const RETENTION_DAYS = Number(process.env.NICE_ANALYTICS_BACKUP_RETENTION_DAYS || 30);
 const MONTHLY_KEEP_DAY = Number(process.env.NICE_ANALYTICS_BACKUP_MONTHLY_KEEP_DAY || 1);
 const WRANGLER_VERSION = process.env.NICE_ANALYTICS_BACKUP_WRANGLER_VERSION || '4.112.0';
+// Wrangler refuses `r2 object put` above 300 MiB; the raw SQL export passed that on 2026-12-21,
+// so the export is gzip-compressed before upload.
+const WRANGLER_UPLOAD_LIMIT_BYTES = 300 * 1024 * 1024;
 const maxWranglerAttempts = Number(process.env.NICE_ANALYTICS_BACKUP_WRANGLER_ATTEMPTS || 3);
 const protectedRetentionKeys = new Set([
   `${PREFIX}/latest.json`,
@@ -47,7 +51,8 @@ const stamp = now.toISOString().replace(/[:.]/g, '-');
 const datePath = now.toISOString().slice(0, 10);
 const tmp = mkdtempSync(join(tmpdir(), 'nice-analytics-d1-backup-'));
 const exportPath = join(tmp, `nice_analytics-${stamp}.sql`);
-const readBackPath = join(tmp, `nice_analytics-${stamp}.readback.sql`);
+const gzipPath = join(tmp, `nice_analytics-${stamp}.sql.gz`);
+const readBackPath = join(tmp, `nice_analytics-${stamp}.readback.sql.gz`);
 const manifestPath = join(tmp, `nice_analytics-${stamp}.manifest.json`);
 const indexPath = join(tmp, `nice_analytics-${stamp}.index.json`);
 const priorIndexPath = join(tmp, 'prior-index.json');
@@ -57,8 +62,15 @@ try {
   const sql = readFileSync(exportPath);
   const sha256 = sha256Hex(sql);
   const bytes = statSync(exportPath).size;
+  const gzipped = gzipSync(sql, { level: 6 });
+  writeFileSync(gzipPath, gzipped);
+  const objectSha256 = sha256Hex(gzipped);
+  const objectBytes = gzipped.length;
+  if (objectBytes > WRANGLER_UPLOAD_LIMIT_BYTES) {
+    throw new Error(`Compressed export is ${objectBytes} bytes, above the ${WRANGLER_UPLOAD_LIMIT_BYTES} byte Wrangler upload limit; switch to multipart upload.`);
+  }
   const tableCounts = await collectTableCounts();
-  const objectKey = `${PREFIX}/${datePath}/nice_analytics-d1-${stamp}.sql`;
+  const objectKey = `${PREFIX}/${datePath}/nice_analytics-d1-${stamp}.sql.gz`;
   const manifestKey = `${PREFIX}/${datePath}/manifest-${stamp}.json`;
   const latestKey = `${PREFIX}/latest.json`;
   const indexKey = `${PREFIX}/index.json`;
@@ -78,6 +90,9 @@ try {
     index_key: indexKey,
     size_bytes: bytes,
     sha256,
+    compression: 'gzip',
+    object_size_bytes: objectBytes,
+    object_sha256: objectSha256,
     table_counts: tableCounts,
     row_count: Object.values(tableCounts).reduce((sum, count) => sum + count, 0),
     failures: [],
@@ -90,7 +105,7 @@ try {
     },
   };
 
-  await putObject(objectKey, exportPath, 'application/sql; charset=utf-8');
+  await putObject(objectKey, gzipPath, 'application/gzip');
 
   for (const key of retentionPlan.deleteKeys) {
     try {
@@ -122,6 +137,9 @@ try {
         manifest_key: manifestKey,
         size_bytes: bytes,
         sha256,
+        compression: 'gzip',
+        object_size_bytes: objectBytes,
+        object_sha256: objectSha256,
         row_count: manifest.row_count,
       },
     ].sort((a, b) => String(b.generated_at).localeCompare(String(a.generated_at))),
@@ -134,9 +152,14 @@ try {
   await putObject(indexKey, indexPath, 'application/json; charset=utf-8');
 
   wrangler(['r2', 'object', 'get', `${BUCKET}/${objectKey}`, '--file', readBackPath, '--remote'], { stdio: 'inherit' });
-  const readBackSha256 = sha256Hex(readFileSync(readBackPath));
+  const readBack = readFileSync(readBackPath);
+  const readBackObjectSha256 = sha256Hex(readBack);
+  if (readBackObjectSha256 !== objectSha256) {
+    throw new Error(`R2 read-back sha256 mismatch for ${objectKey}: local=${objectSha256} readback=${readBackObjectSha256}`);
+  }
+  const readBackSha256 = sha256Hex(gunzipSync(readBack));
   if (readBackSha256 !== sha256) {
-    throw new Error(`R2 read-back sha256 mismatch for ${objectKey}: local=${sha256} readback=${readBackSha256}`);
+    throw new Error(`R2 read-back decompressed sha256 mismatch for ${objectKey}: local=${sha256} readback=${readBackSha256}`);
   }
 
   console.log(JSON.stringify({
@@ -148,6 +171,8 @@ try {
     index_key: indexKey,
     size_bytes: bytes,
     sha256,
+    object_size_bytes: objectBytes,
+    object_sha256: objectSha256,
     table_count: Object.keys(tableCounts).length,
     row_count: manifest.row_count,
     deleted_objects: manifest.retention.deleted_objects,
