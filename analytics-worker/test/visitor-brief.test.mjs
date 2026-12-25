@@ -61,3 +61,27 @@ test('daily report reads existing analytics, member and first-touch tables witho
   assert.equal(network.mock.callCount(),0);
   assert.doesNotMatch(renderDailyBossBrief(built),/系统红项|营收|SNS 队列|Review 摘要/);
 });
+
+// HB-1037: the nightly brief says how many visitors came from AI assistants, per site.
+import { aiLine as hb1037AiLine, aggregateVisitorBrief as hb1037Aggregate, renderVisitorBrief as hb1037Render } from '../src/visitor-brief.js';
+import hb1037Test from 'node:test';
+import hb1037Assert from 'node:assert/strict';
+hb1037Test('HB-1037 AI visitors line counts per site and names the assistants', () => {
+  const view = (id, site, visitor, extra) => ({ id, site_id: site, visitor_id: visitor, session_id: 's' + id, event_type: 'pageview', landing_path: '/', created_at: `2026-12-25T0${id}:00:00.000Z`, ...extra });
+  const data = hb1037Aggregate([
+    view(1, 'bjt', 'a', { referrer_host: 'chatgpt.com' }),
+    view(2, 'bjt', 'b', { utm_source: 'chatgpt.com' }),
+    view(3, 'fishing', 'c', { referrer_host: 'gemini.google.com' }),
+    view(4, 'fishing', 'd', { referrer_host: 'www.perplexity.ai' }),
+    view(5, 'golf', 'e', { referrer_host: 'claude.ai' }),
+    view(6, 'golf', 'f', { referrer_host: 'copilot.microsoft.com' }),
+    view(7, 'kiso', 'g', { referrer_host: 'www.google.com' }),
+    view(8, 'kiso', 'h', {}),
+  ]);
+  hb1037Assert.equal(hb1037AiLine(data.visitors), 'AI 来的：6 位（旧站 BJT 2、海钓 2、高尔夫 2；来自 ChatGPT、Gemini、Perplexity、Claude、Copilot）');
+  hb1037Assert.equal(data.by_source.Google.visitors, 1);
+  const out = hb1037Render({ window: { start: '2026-12-24T15:00:00.000Z', end: '2026-12-25T15:00:00.000Z' }, visitors: data });
+  hb1037Assert.match(out.text, /AI 来的：6 位/);
+  hb1037Assert.match(out.html, /AI 来的：6 位/);
+  hb1037Assert.equal(hb1037AiLine([]), 'AI 来的：0 位');
+});
