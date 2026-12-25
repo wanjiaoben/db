@@ -10,10 +10,25 @@ function source(first) {
   if (!utm && (!ref || ref === 'direct')) return '直接／来源未传';
   if (!utm && (ref === 'nice.okinawa' || ref.endsWith('.nice.okinawa'))) return '站内续访／初始来源未知';
   const value = utm || ref;
+  if (/gemini/.test(value)) return 'Gemini'; // before Google: gemini.google.com
   if (/google/.test(value)) return 'Google';
   if (/bing/.test(value)) return 'Bing';
   if (/chatgpt|openai/.test(value)) return 'ChatGPT';
+  if (/perplexity/.test(value)) return 'Perplexity';
+  if (/claude/.test(value)) return 'Claude';
+  if (/copilot/.test(value)) return 'Copilot';
   return value;
+}
+// HB-1037: visitors whose first page of the day came from an AI assistant, counted per site.
+export const AI_SOURCES = Object.freeze(['ChatGPT', 'Gemini', 'Perplexity', 'Claude', 'Copilot']);
+export function aiLine(visitors) {
+  const fromAi = (visitors || []).filter(v => AI_SOURCES.includes(v.source));
+  if (!fromAi.length) return 'AI 来的：0 位';
+  const bySite = new Map();
+  for (const v of fromAi) bySite.set(v.site, (bySite.get(v.site) || 0) + 1);
+  const sites = [...bySite].sort((x, y) => y[1] - x[1]).map(([site, n]) => `${BRIEF_SITE_LABELS[site]} ${n}`).join('、');
+  const names = AI_SOURCES.filter(name => fromAi.some(v => v.source === name)).join('、');
+  return `AI 来的：${fromAi.length} 位（${sites}；来自 ${names}）`;
 }
 export function aggregateVisitorBrief(rows) {
   const groups = new Map();
@@ -101,8 +116,9 @@ export function renderVisitorBrief(report) {
   const caveat = `${contact}点击不等于咨询已发送。付款、表单咨询暂未与匿名访客可靠关联，因此不猜测“已付款／已咨询”。`;
   const title = data ? `${data.totals.visitors} 位访客 · ${data.totals.pageviews} 次浏览` : '访客数据暂不可用';
   const sources = Object.entries(data?.by_source || {}).sort((a,b) => b[1].visitors - a[1].visitors).map(([name, item]) => `${name} ${item.visitors}`).join('　');
-  const text = ['客人从哪里来，又看了什么', window, title, sources, note, '联系与付款', caveat];
-  const html = ['<!doctype html><html lang="zh-Hans" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>每日访客简报</title></head><body style="margin:0;background:#f3f5f4;color:#18372e;font:16px/1.65 -apple-system,BlinkMacSystemFont,PingFang SC,Arial,sans-serif"><main style="max-width:600px;margin:auto;padding:28px 18px;overflow-wrap:anywhere;word-break:break-word">', '<p style="margin:0;color:#61716b;font-size:12px;letter-spacing:2px">NICE OKINAWA · 每日访客简报</p><h1 style="font-size:29px;line-height:1.35;margin:10px 0">客人从哪里来，<br>又看了什么</h1>', `<p style="color:#61716b">${escapeHtml(window)}</p><div style="background:#fff;border-radius:14px;padding:20px;margin:20px 0"><strong style="font-size:28px">${escapeHtml(title)}</strong><p style="margin:8px 0 0">${escapeHtml(sources)}</p></div><p style="font-size:13px;color:#61716b">${note}</p><div style="border-left:3px solid #477c68;padding:8px 14px;margin:20px 0"><strong>联系与付款</strong><p style="margin:6px 0">${caveat}</p></div>`];
+  const ai = data ? aiLine(data.visitors) : '';
+  const text = ['客人从哪里来，又看了什么', window, title, sources, ai, note, '联系与付款', caveat];
+  const html = ['<!doctype html><html lang="zh-Hans" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>每日访客简报</title></head><body style="margin:0;background:#f3f5f4;color:#18372e;font:16px/1.65 -apple-system,BlinkMacSystemFont,PingFang SC,Arial,sans-serif"><main style="max-width:600px;margin:auto;padding:28px 18px;overflow-wrap:anywhere;word-break:break-word">', '<p style="margin:0;color:#61716b;font-size:12px;letter-spacing:2px">NICE OKINAWA · 每日访客简报</p><h1 style="font-size:29px;line-height:1.35;margin:10px 0">客人从哪里来，<br>又看了什么</h1>', `<p style="color:#61716b">${escapeHtml(window)}</p><div style="background:#fff;border-radius:14px;padding:20px;margin:20px 0"><strong style="font-size:28px">${escapeHtml(title)}</strong><p style="margin:8px 0 0">${escapeHtml(sources)}</p>${ai ? `<p style="margin:8px 0 0">${escapeHtml(ai)}</p>` : ''}</div><p style="font-size:13px;color:#61716b">${note}</p><div style="border-left:3px solid #477c68;padding:8px 14px;margin:20px 0"><strong>联系与付款</strong><p style="margin:6px 0">${caveat}</p></div>`];
   for (const [site, name] of Object.entries(BRIEF_SITE_LABELS)) {
     const visitors = data?.visitors.filter(v => v.site === site) || [];
     if (!visitors.length) continue;
