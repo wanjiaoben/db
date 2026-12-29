@@ -84,7 +84,7 @@ export function renderYesterdayBrief(report) {
   const actions=sites.flatMap(s=>s.rows.flatMap(r=>Object.entries(r.actions).map(([action,count])=>({site:s.site,source:r.source,page:r.page,query:r.query,action,count}))));
   const contacts=actions.reduce((n,a)=>n+a.count,0);
   // Orders come from separate read-only sources, never from contact clicks.
-  const headline=`昨天（${report.date.slice(5)}）${total(sites)} 人来访｜联系点击：${contacts} 人次｜${learningOrderLine(report.learningCounts)}`;
+  const headline=`昨天（${report.date.slice(5)}）${total(sites)} 人来访｜联系点击：${contacts} 人次｜${learningOrderLine(report.learningCounts, report.income)}`;
   const actionLines=actions.map(a=>`${a.site}：${a.count} 人${a.source}${a.query?`（同页常见词：${a.query}）`:''} → ${a.page} → ${a.action}`);
   const blocks=sites.map(s=>({heading:`${s.site} ${s.count} 人`,lines:sourceLines(s),compact:false}));
   // Delayed Search Console rows must never be labelled as yesterday's new terms.

@@ -78,7 +78,7 @@ test('source/identity failure is visible in daily report and blocks monthly expo
 
 test('daily production wiring uses the scoped binding and keeps normalized identity private',async()=>{
   const f=fixture();f.add('paypal','PayPal');
-  const report=await loadDailyIncome({BJT_KV:{list:async()=>({keys:[],list_complete:true})},PROGRESS_D1:f.deps.progress,PLUS_LIVE_PAYMENT_DB:f.raw,PLUS_IDENTITY_DB:f.raw},new Date(start*1000+3600000));
+  const report=await loadDailyIncome({BJT_KV:{list:async()=>({keys:[],list_complete:true})},PROGRESS_D1:f.deps.progress,PLUS_LIVE_PAYMENT_DB:f.raw,PLUS_IDENTITY_DB:f.raw},new Date(start*1000+86400000+3600000));
   assert.equal(report.sites[2].count,1);assert.equal(report.partial,false);assert.doesNotMatch(JSON.stringify(report),/buyer@/);
   const code=fs.readFileSync(new URL('../src/worker.js',import.meta.url),'utf8');
   assert.equal((code.match(/createReadOnlyD1\(env.PLUS_LIVE_PAYMENT_DB, 'PLUS_LIVE_PAYMENT_DB', \[PLUS_INCOME_SQL\]\)/g)||[]).length,2);

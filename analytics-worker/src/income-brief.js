@@ -1,4 +1,6 @@
 // HB-778: read-only summaries omit identity; HB-779 explicitly opts into private export details.
+import { growthWindows } from './growth-brief.js';
+
 const CHANNELS = ['PayPal', 'Square', 'Stripe'];
 const SITES = ['bjt（含 KISO）', 'Progress', 'Plus'];
 const paidStatuses = new Set(['paid', 'captured', 'completed']);
@@ -175,22 +177,35 @@ export function summarizeIncome(sources, range) {
 }
 
 export async function loadIncomeBrief(deps, now = new Date()) {
-  return summarizeIncome(await loadIncomeOrders(deps), incomeDayRange(now));
+  // Both periods use the same read, payment timestamps and refund/test filters.
+  const sources = await loadIncomeOrders(deps);
+  const day = growthWindows(now).day;
+  const yesterday = summarizeIncome(sources, { ...day, date: incomeDayRange(new Date(day.start)).date });
+  const today = incomeDayRange(now);
+  const cutoff = Date.parse(today.date + 'T19:00:00+09:00');
+  today.end = new Date(Math.min(now.getTime(), cutoff)).toISOString();
+  const preview = summarizeIncome(sources, today);
+  return { ...yesterday, today: { range: today, total: preview.total, partial: preview.partial } };
 }
 
 export function renderIncomeBrief(report) {
   const money = amount => amount.toLocaleString('en-US');
+  const available = report.sites.some(site => site.ok);
+  const today = report.today;
+  const until = today && new Date(millis(today.range.end) + 9 * 3600000).toISOString().slice(11, 16);
   const lines = [
-    `日期：${report.range.date}（日本时间，00:00 至本次邮件生成时）`,
-    ...CHANNELS.map(name => `${name}：${report.channels[name].count} 笔，${money(report.channels[name].amount)} 日元`),
+    `日期：${report.range.date}（日本时间，00:00 至 24:00）`,
+    ...CHANNELS.map(name => !available ? `${name}：没读到` : `${name}：${report.channels[name].count} 笔，${money(report.channels[name].amount)} 日元`),
     ...report.sites.map(site => site.ok ? `${site.site}：${site.count} 笔，${money(site.amount)} 日元` : `${site.site} ${site.reason}`),
-    `${report.partial ? '已接入来源合计' : '合计'}：${report.total.count} 笔，${money(report.total.amount)} 日元`,
-    `退款：${report.refunds} 笔（单独统计，不计收入）`,
-    ...(!report.total.count && report.sites.some(site => site.ok) ? [report.partial ? '今天没有新收入（仅已接入且读取成功的来源）' : '今天没有新收入'] : []),
+    !available ? '合计：没读到' : `${report.partial ? '已接入来源合计' : '合计'}：${report.total.count} 笔，${money(report.total.amount)} 日元`,
+    !available ? '退款：没读到' : `退款：${report.refunds} 笔（单独统计，不计收入）`,
+    ...(!report.total.count && available ? [report.partial ? '昨天没有新收入（仅已接入且读取成功的来源）' : '昨天没有新收入'] : []),
     ...(report.excludedCurrency ? [`另有 ${report.excludedCurrency} 笔非日元付款，未计入日元合计`] : []),
-    ...(report.partial ? ['渠道金额和退款笔数仅含已接入且读取成功的来源；未接入或读取失败不代表零收入。'] : [])
+    ...(report.partial ? ['渠道金额和退款笔数仅含已接入且读取成功的来源；未接入或读取失败不代表零收入。'] : []),
+    ...(today ? [`今天到${until === '19:00' ? ' 19 点' : ' ' + until}：` + (!available ? '没读到' :
+      `${today.total.count} 笔，${money(today.total.amount)} 日元${today.partial ? '（仅已读到的日元付款）' : ''}`)] : [])
   ];
-  return { text: ['今天的收入', ...lines].join('\n'), html: `<section lang="zh-Hans" dir="ltr"><h2 style="font-size:18px;margin:0 0 8px">今天的收入</h2>${lines.map(line => `<p style="margin:4px 0;overflow-wrap:anywhere">${escape(line)}</p>`).join('')}</section>` };
+  return { text: ['昨天的收入', ...lines].join('\n'), html: `<section lang="zh-Hans" dir="ltr"><h2 style="font-size:18px;margin:0 0 8px">昨天的收入</h2>${lines.map(line => `<p style="margin:4px 0;overflow-wrap:anywhere">${escape(line)}</p>`).join('')}</section>` };
 }
 
 export function prependIncomeBrief(body, income) {
