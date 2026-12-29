@@ -25,7 +25,7 @@ test('weekly block only Monday; missing keyword data preserves visitor source',(
 });
 test('zero visitors stays one sentence; unavailable data never becomes zero',()=>{
  const r=composeYesterdayBrief({events:[],gsc:[query],priorAdviceKnown:true},now);
- assert.equal(renderYesterdayBrief(r).text,'昨天（12-01）0 人来访｜联系点击：0 人次｜下单没读到，付成没读到（旧站没读到；Plus 没读到）\nexams 首触：免费试做 没读到，小卖部 没读到，登录页 没读到（和 bjt 有重复）');
+ assert.equal(renderYesterdayBrief(r).text,'昨天（12-01）0 人来访｜联系点击：0 人次｜下单没读到（旧站没读到；Plus 没读到），付成没读到\nexams 首触：免费试做 没读到，小卖部 没读到，登录页 没读到（和 bjt 有重复）');
  assert.throws(()=>composeYesterdayBrief({eventsAvailable:false},now),/unavailable/);
 });
 test('HTML escapes untrusted query text and excludes personal fields',()=>{

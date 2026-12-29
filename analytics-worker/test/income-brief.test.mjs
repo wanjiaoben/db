@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { incomeDayRange, loadIncomeOrders, summarizeIncome, renderIncomeBrief, prependIncomeBrief } from '../src/income-brief.js';
+import { renderYesterdayBrief } from '../src/yesterday-brief.js';
+import { loadIncomeBrief, incomeDayRange, loadIncomeOrders, summarizeIncome, renderIncomeBrief, prependIncomeBrief } from '../src/income-brief.js';
 import { loadDailyIncome, createReadOnlyD1 } from '../src/worker.js';
 
 const now = new Date('2026-12-11T10:00:00Z');
@@ -50,7 +51,7 @@ test('source failures never masquerade as zero income or leak raw errors', async
   assert.equal(report.sites.filter(s=>s.ok).length,0);
   const {text}=renderIncomeBrief(report);
   assert.match(text,/bjt（含 KISO） 读取失败/);
-  assert.doesNotMatch(text,/今天没有新收入|secret@example|1\.2\.3\.4/);
+  assert.doesNotMatch(text,/昨天没有新收入|secret@example|1\.2\.3\.4/);
 });
 
 test('ordinary buyer emails containing probe/demo/internal are not test orders', async () => {
@@ -100,6 +101,51 @@ test('income prepends both formats and preserves every previous mail section byt
   const added=prependIncomeBrief(old,report),section=renderIncomeBrief(report);
   assert.equal(added.text,section.text+'\n\n'+old.text);
   assert.equal(added.html.replace(section.html,''),old.html);
-  assert.match(added.text,/今天没有新收入（仅已接入且读取成功的来源）/);
+  assert.match(added.text,/昨天没有新收入（仅已接入且读取成功的来源）/);
   assert.deepEqual(prependIncomeBrief(old,null),old);
+});
+
+test('late payments, previous-day orders and Progress share one income total in both formats', async () => {
+  const at = (id, stamp, extra) => order(id, { captured_at: stamp + '+09:00', ...extra });
+  let reads = 0;
+  const income = await loadIncomeBrief({
+    readBjtOrders: async () => {
+      reads++;
+      return [
+        at('before','2026-12-31T23:59:59'), at('first','2027-01-01T00:00:00'),
+        at('late','2027-01-01T23:59:59',{created_at:'2026-12-30T00:00:00Z'}),
+        at('refund','2027-01-01T21:00:00',{status:'refunded',refunded_at:'2027-01-01T21:30:00+09:00'}),
+        at('cctest-late','2027-01-01T22:01:00'), at('next','2027-01-02T00:00:00'),
+        at('before-cut','2027-01-02T18:59:59'), at('cut','2027-01-02T19:00:00')
+      ];
+    },
+    progress: progressDb([{paid_at:'2027-01-01T19:34:00+09:00'}]),
+    plus: {prepare:()=>({all:async()=>({results:[]})})}, identity:{}
+  }, new Date('2027-01-02T21:00:00+09:00'));
+  assert.equal(reads,1);
+  assert.deepEqual(income.total,{count:3,amount:21100});
+  assert.deepEqual(income.today.total,{count:2,amount:17200});
+  assert.equal(income.refunds,1);
+  const body = prependIncomeBrief(renderYesterdayBrief({
+    date:'2027-01-01',sites:[],fresh:[],weekSites:[],income,
+    learningCounts:{bjt:{ok:true,created:1},plus:{ok:true,created:0}}
+  }),income);
+  for(const part of [body.text,body.html]){
+    assert.match(part,/昨天的收入/);
+    assert.match(part,/2027-01-01（日本时间，00:00 至 24:00）/);
+    assert.match(part,/合计：3 笔，21,100 日元/);
+    assert.match(part,/下单 1 张，付成 3 张/);
+    assert.match(part,/今天到 19 点：2 笔，17,200 日元/);
+  }
+});
+
+test('unavailable income never reports a paid count or a false zero, even with orders',async()=>{
+  const income=await loadIncomeBrief({},now);
+  const body=prependIncomeBrief(renderYesterdayBrief({
+    date:'2026-12-10',sites:[],fresh:[],weekSites:[],income,
+    learningCounts:{bjt:{ok:true,created:2},plus:{ok:true,created:1}}
+  }),income);
+  assert.match(body.text,/下单 3 张，付成没读到/);
+  assert.match(body.text,/今天到 19 点：没读到/);
+  assert.doesNotMatch(body.text,/合计：0 笔|付成 0 张/);
 });
