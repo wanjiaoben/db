@@ -97,6 +97,13 @@ const CLOUDFLARE_ZONE_CONFIG_ENDPOINTS = Object.freeze([
   { key: 'cf.workers_routes', path: (zoneId) => `/zones/${zoneId}/workers/routes` }
 ]);
 const GITHUB_CONFIG_REPOS = Object.freeze(['db', 'bjt', 'progress', 'kiso']);
+const BJT_SHOP = 'https://exams.nice.okinawa/bjt/purchase/';
+const BJT_PLUS_PLANS = [
+  ['plus_1d', '一日体验券', 500],
+  ['plus_3d', 'Plus 3 天', 2300],
+  ['plus_10d', 'Plus 10 天', 3300],
+  ['plus_1m', 'BJT Plus 综合｜1个月', 8600]
+];
 const PATH_CHECK_BASELINES = Object.freeze([
   pageCheck('site-snorkel-home', 'snorkel home', 'https://snorkel.nice.okinawa/', 'Okinawa Snorkeling Tours'),
   pageCheck('site-fishing-home', 'fishing home', 'https://fishing.nice.okinawa/', 'Okinawa Fishing Charter'),
@@ -109,19 +116,16 @@ const PATH_CHECK_BASELINES = Object.freeze([
   pageCheck('site-translation-home', 'translation home', 'https://translation.nice.okinawa/', '商务文件翻译', { caseInsensitive: true }),
   pageCheck('site-ev-home', 'ev home', 'https://ev.nice.okinawa/', 'EV SEA'),
   pageCheck('site-nice-okinawa-home', 'nice.okinawa home', 'https://nice.okinawa/', 'Nice Okinawa'),
-  {
-    ...pageCheck('site-bjt-home', 'bjt home', 'https://bjt.nice.okinawa/', [
-      'BJT 考前突击，来这里刷题',
-      '900 日元<span>／次</span>',
-      '1,900 日元',
-      '3,100 日元',
-      'href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans"',
-      '查看 Pro 购买页'
-    ]),
-    resources: [
-      resourceCheck('https://bjt.nice.okinawa/pro/buy/', [200])
-    ]
-  },
+  pageCheck('site-bjt-home', 'bjt home', 'https://bjt.nice.okinawa/', [
+    'BJT 考前突击，来这里刷题',
+    '900 日元<span>／次</span>',
+    '3 天 2,300 日元',
+    '10 天 3,300 日元',
+    `href="${BJT_SHOP}?sku=plus_3d&amp;lang=zh-Hans"`,
+    `href="${BJT_SHOP}?sku=plus_10d&amp;lang=zh-Hans"`,
+    `href="${BJT_SHOP}?lang=zh-Hans"`,
+    '选择 Plus 学习时长'
+  ]),
   pageCheck('site-progress-home', 'progress home', 'https://progress.nice.okinawa/', 'progress · nice.okinawa'),
   pageCheck('site-kiso-home', 'kiso home', 'https://kiso.nice.okinawa/', '从零开始学日语'),
   {
@@ -150,7 +154,18 @@ const PATH_CHECK_BASELINES = Object.freeze([
       resourceCheck('https://bjt.nice.okinawa/patto/keigo/keigo_a_bank.js', [404])
     ]
   },
-  pageCheck('bjt-buy', 'BJT Pro buy page', 'https://bjt.nice.okinawa/pro/buy/', 'BJT Pro 购买页'),
+  {
+    key: 'bjt-buy', label: 'BJT Plus shop', url: `${BJT_SHOP}?lang=zh-Hans`,
+    method: 'GET', okStatuses: [200], critical: true,
+    contract: { type: 'bjt_plus_shop' }
+  },
+  pageCheck('bjt-buy-legacy', 'BJT legacy purchase entry', 'https://bjt.nice.okinawa/pro/buy/',
+    'src="/assets/js/plus-entry.js" data-entry="legacy"'),
+  pageCheck('bjt-buy-redirect', 'BJT Plus shop redirect', 'https://bjt.nice.okinawa/assets/js/plus-entry.js', [
+    `new URL('${BJT_SHOP}')`,
+    "mode === 'legacy'",
+    'location.replace(purchase(lang,sku,q))'
+  ]),
   pageCheck('bjt-login', 'BJT login page', 'https://bjt.nice.okinawa/pro', '邮箱登录 / メールでログイン'),
   pageCheck('bjt-score-check', 'BJT score check page', 'https://bjt.nice.okinawa/score-check/', '80'),
   jsonCheck('bjt-member-missing-token', 'BJT member missing token', 'https://bjt-worker.gerheidicn.workers.dev/api/member', [401], ['error'], { error: 'Missing token' }, { serviceBinding: 'BJT_API' }),
@@ -2680,6 +2695,25 @@ async function checkPathResource(resource, env) {
 
 function checkPathContract(contract, text) {
   if (!contract) return { ok: true };
+  if (contract.type === 'bjt_plus_shop') {
+    // The shop paints its embedded catalogue. Never evaluate scripts from the response.
+    if (!text.includes('id="products"')) return { ok: false, error: 'missing_shop_root' };
+    const data = text.match(/\bconst\s+\w*Frozen\s*=\s*(\[.*?\])\s*;/s);
+    let products;
+    try {
+      products = JSON.parse(data?.[1]);
+    } catch {
+      return { ok: false, error: 'bad_shop_catalog' };
+    }
+    for (const [id, name, amount] of BJT_PLUS_PLANS) {
+      const plan = products.find(item => item?.id === id);
+      const term = plan?.terms?.[0];
+      if (plan?.display?.name?.['zh-Hans'] !== name || term?.currency !== 'JPY' || term.amount !== amount) {
+        return { ok: false, error: `shop_plan_mismatch:${id}` };
+      }
+    }
+    return { ok: true };
+  }
   if (contract.type === 'text_contains') {
     const needle = String(contract.contains || '');
     const haystack = contract.case_insensitive ? String(text || '').toLowerCase() : String(text || '');
