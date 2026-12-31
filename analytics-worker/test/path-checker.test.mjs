@@ -103,29 +103,56 @@ test('path checker text contracts catch broken 200 shells', () => {
   assert.match(broken.error, /missing_text/);
 });
 
-test('BJT home contract follows the current homepage and verifies the purchase destination', () => {
-  const target = PATH_CHECK_BASELINES.find((item) => item.key === 'site-bjt-home');
-  assert.equal(target.contract.type, 'text_contains_all');
-  assert.deepEqual(target.contract.contains, [
-    'BJT 考前突击，来这里刷题',
-    '900 日元<span>／次</span>',
-    '1,900 日元',
-    '3,100 日元',
-    'href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans"',
-    '查看 Pro 购买页'
-  ]);
-  assert.deepEqual(target.resources, [{
-    url: 'https://bjt.nice.okinawa/pro/buy/',
-    okStatuses: [200]
-  }]);
-  const liveShape = `
-    <title>BJT 考前突击，来这里刷题 · 深耕自留地</title>
-    <p>900 日元<span>／次</span></p><strong>3 天 1,900 日元</strong><strong>10 天 3,100 日元</strong>
-    <a href="https://bjt.nice.okinawa/pro/buy/?lang=zh-Hans">查看 Pro 购买页</a>`;
-  assert.deepEqual(checkPathContract(target.contract, liveShape), { ok: true });
-  assert.match(checkPathContract(target.contract, liveShape.replace('900 日元', '')).error, /missing_text:900 日元/);
-  assert.match(checkPathContract(target.contract, liveShape.replace('3,100 日元', '')).error, /missing_text:3,100 日元/);
-  assert.match(checkPathContract(target.contract, liveShape.replace('pro\/buy', 'missing')).error, /missing_text:href=/);
+const shop = 'https://exams.nice.okinawa/bjt/purchase/';
+const probe = key => PATH_CHECK_BASELINES.find(item => item.key === key);
+
+test('BJT home verifies current short plans, score price and shop links', () => {
+  const home = probe('site-bjt-home');
+  const html = `<title>BJT 考前突击，来这里刷题</title><p>900 日元<span>／次</span></p>
+    <a href="${shop}?sku=plus_3d&amp;lang=zh-Hans">3 天 2,300 日元</a>
+    <a href="${shop}?sku=plus_10d&amp;lang=zh-Hans">10 天 3,300 日元</a>
+    <a href="${shop}?lang=zh-Hans">选择 Plus 学习时长</a>`;
+  assert.ok(checkPathContract(home.contract, html).ok);
+  for (const needle of ['900 日元', '2,300', '3,300', 'plus_3d', 'plus_10d', '?lang=zh-Hans']) {
+    assert.equal(checkPathContract(home.contract, html.replace(needle, '')).ok, false, needle);
+  }
+});
+
+test('BJT shop requires each product, Simplified Chinese name and its own JPY price', () => {
+  const target = probe('bjt-buy');
+  assert.equal(target.url, shop + '?lang=zh-Hans');
+  assert.deepEqual(target.okStatuses, [200]);
+  const plans = [
+    ['plus_1d', '一日体验券', 500], ['plus_3d', 'Plus 3 天', 2300],
+    ['plus_10d', 'Plus 10 天', 3300], ['plus_1m', 'BJT Plus 综合｜1个月', 8600]
+  ].map(([id, name, amount]) => ({ id, display: { name: { 'zh-Hans': name } }, terms: [{ amount, currency: 'JPY' }] }));
+  const html = items => `<div id="products"></div><script>const hb964Frozen=${JSON.stringify(items)};</script>`;
+  const check = page => checkPathContract(target.contract, page);
+  assert.ok(check(html(plans)).ok);
+  for (const plan of plans) {
+    const error = 'shop_plan_mismatch:' + plan.id;
+    assert.equal(check(html(plans.filter(p => p !== plan))).error, error);
+    assert.equal(check(html(plans).replace(plan.display.name['zh-Hans'], 'wrong')).error, error);
+    assert.equal(check(html(plans).replace(String(plan.terms[0].amount), '100')).error, error);
+  }
+  assert.equal(check(html(plans).replace('JPY', 'USD')).ok, false);
+  assert.equal(check(html(plans).replace('id="products"', '')).ok, false);
+  assert.equal(check('<div id="products"></div><script>const hb964Frozen=[bad];</script>').ok, false);
+});
+
+test('legacy purchase entry requires the active redirect script and correct destination', () => {
+  const legacy = probe('bjt-buy-legacy');
+  assert.equal(legacy.url, 'https://bjt.nice.okinawa/pro/buy/');
+  const tag = '<script src="/assets/js/plus-entry.js" data-entry="legacy"></script>';
+  assert.ok(checkPathContract(legacy.contract, tag).ok);
+  assert.equal(checkPathContract(legacy.contract, tag.replace('legacy', 'home')).ok, false);
+  const redirect = probe('bjt-buy-redirect');
+  assert.equal(redirect.url, 'https://bjt.nice.okinawa/assets/js/plus-entry.js');
+  const js = `const target = new URL('${shop}'); if (mode === 'legacy') location.replace(purchase(lang,sku,q));`;
+  assert.ok(checkPathContract(redirect.contract, js).ok);
+  for (const needle of [shop, 'location.replace', 'legacy']) {
+    assert.equal(checkPathContract(redirect.contract, js.replace(needle, 'wrong')).ok, false);
+  }
 });
 
 test('japanusedcars home contract uses stable title text case-insensitively', () => {
